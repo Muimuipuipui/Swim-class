@@ -3,6 +3,11 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
+import { OWNER_EMAIL } from "../../lib/auth";
+
+function destinationForEmail(email: string | null | undefined): string {
+  return email === OWNER_EMAIL ? "/" : "/parent";
+}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -15,9 +20,19 @@ export default function LoginPage() {
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
       if (data.user) {
-        router.replace("/parent");
+        router.replace(destinationForEmail(data.user.email));
       }
     });
+
+    const { data: subscription } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        if (session?.user) {
+          router.replace(destinationForEmail(session.user.email));
+        }
+      }
+    );
+
+    return () => subscription.subscription.unsubscribe();
   }, [router]);
 
   const sendLoginLink = async () => {
@@ -30,7 +45,7 @@ export default function LoginPage() {
       options: {
         emailRedirectTo:
           typeof window !== "undefined"
-            ? `${window.location.origin}/parent`
+            ? `${window.location.origin}/login`
             : undefined,
       },
     });

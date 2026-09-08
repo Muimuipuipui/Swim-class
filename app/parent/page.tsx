@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
+import { OWNER_EMAIL } from "../../lib/auth";
 
 type StudentOption = {
   id: string;
@@ -79,6 +80,10 @@ export default function ParentPage() {
         router.replace("/login");
         return;
       }
+      if (data.user.email === OWNER_EMAIL) {
+        router.replace("/");
+        return;
+      }
       setUserEmail(data.user.email ?? null);
       setAuthChecked(true);
     });
@@ -87,6 +92,10 @@ export default function ParentPage() {
       (_event, session) => {
         if (!session?.user) {
           router.replace("/login");
+          return;
+        }
+        if (session.user.email === OWNER_EMAIL) {
+          router.replace("/");
           return;
         }
         setUserEmail(session.user.email ?? null);

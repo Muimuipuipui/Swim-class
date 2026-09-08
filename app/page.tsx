@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { STUDENTS, Student } from "./data";
 import { supabase } from "../lib/supabase";
+import { OWNER_EMAIL } from "../lib/auth";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -69,6 +71,31 @@ function addMonthsToDateKey(dateKey: string, months: number): string {
 }
 
 export default function Home() {
+  const router = useRouter();
+  const [authChecked, setAuthChecked] = useState(false);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data }) => {
+      if (data.user?.email !== OWNER_EMAIL) {
+        router.replace("/login");
+        return;
+      }
+      setAuthChecked(true);
+    });
+
+    const { data: subscription } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        if (session?.user?.email !== OWNER_EMAIL) {
+          router.replace("/login");
+          return;
+        }
+        setAuthChecked(true);
+      }
+    );
+
+    return () => subscription.subscription.unsubscribe();
+  }, [router]);
+
   const [year, setYear] = useState(2026);
   const [month, setMonth] = useState(7); // August (0-indexed)
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
@@ -253,6 +280,20 @@ export default function Home() {
     ...Array(firstDayOfMonth).fill(null),
     ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
   ];
+
+  if (!authChecked) {
+    return (
+      <div className="stage">
+        <div className="phone">
+          <div className="phone-body">
+            <div className="card">
+              <p>Loading…</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="stage">
