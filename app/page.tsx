@@ -76,7 +76,11 @@ export default function Home() {
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
-      if (data.user?.email !== OWNER_EMAIL) {
+      if (!data.user) {
+        router.replace("/login");
+        return;
+      }
+      if (data.user.email !== OWNER_EMAIL) {
         router.replace("/login");
         return;
       }
@@ -85,7 +89,11 @@ export default function Home() {
 
     const { data: subscription } = supabase.auth.onAuthStateChange(
       (_event, session) => {
-        if (session?.user?.email !== OWNER_EMAIL) {
+        if (!session?.user) {
+          router.replace("/login");
+          return;
+        }
+        if (session.user.email !== OWNER_EMAIL) {
           router.replace("/login");
           return;
         }
