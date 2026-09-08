@@ -311,6 +311,23 @@ export default function Home() {
             <h2>Calendar</h2>
             <div className="sub">Browse any month</div>
           </div>
+          <div style={{ marginLeft: "auto", display: "flex", gap: "6px" }}>
+            <a href="/admin/accounts" className="btn btn-outline btn-sm">
+              Manage accounts
+            </a>
+            <a href="/account" className="btn btn-outline btn-sm">
+              Change password
+            </a>
+            <button
+              className="btn btn-outline btn-sm"
+              onClick={async () => {
+                await supabase.auth.signOut();
+                router.replace("/login");
+              }}
+            >
+              Log out
+            </button>
+          </div>
         </div>
         <div className="phone-body">
           <div className="card">

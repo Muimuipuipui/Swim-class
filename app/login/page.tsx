@@ -1,41 +1,96 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
+import { OWNER_EMAIL } from "../../lib/auth";
 
-type Role = "coach" | "parent";
+type Mode = "signin" | "reset";
+
+function destinationForEmail(email: string | null | undefined): string {
+  return email === OWNER_EMAIL ? "/" : "/parent";
+}
+
+const inputStyle = {
+  width: "100%",
+  border: "1.5px solid var(--line)",
+  borderRadius: "8px",
+  padding: "10px 12px",
+  fontSize: "14px",
+  fontFamily: "inherit",
+  color: "var(--ink)",
+  background: "#fff",
+  marginBottom: "12px",
+} as const;
+
+const linkButtonStyle = {
+  marginTop: "10px",
+  background: "none",
+  border: 0,
+  color: "var(--blue)",
+  fontSize: "12.5px",
+  cursor: "pointer",
+  padding: 0,
+} as const;
 
 export default function LoginPage() {
-  const [role, setRole] = useState<Role | null>(null);
+  const router = useRouter();
+  const [mode, setMode] = useState<Mode>("signin");
   const [email, setEmail] = useState("");
-  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">(
+  const [password, setPassword] = useState("");
+  const [status, setStatus] = useState<"idle" | "working" | "error" | "message">(
     "idle"
   );
-  const [errorMessage, setErrorMessage] = useState("");
+  const [message, setMessage] = useState("");
 
-  const sendLoginLink = async () => {
-    if (!email || !role) return;
-    setStatus("sending");
-    setErrorMessage("");
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    setStatus("idle");
+    setMessage("");
+  };
 
-    const { error } = await supabase.auth.signInWithOtp({
+  const signIn = async () => {
+    setStatus("working");
+    setMessage("");
+
+    const { data, error } = await supabase.auth.signInWithPassword({
       email,
-      options: {
-        emailRedirectTo:
-          typeof window !== "undefined"
-            ? `${window.location.origin}/auth/callback?role=${role}`
-            : undefined,
-      },
+      password,
     });
 
     if (error) {
       setStatus("error");
-      setErrorMessage(error.message);
+      setMessage(error.message);
       return;
     }
 
-    setStatus("sent");
+    router.replace(destinationForEmail(data.user?.email));
   };
+
+  const sendResetLink = async () => {
+    setStatus("working");
+    setMessage("");
+
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/auth/reset-password`,
+    });
+
+    if (error) {
+      setStatus("error");
+      setMessage(error.message);
+      return;
+    }
+
+    setStatus("message");
+    setMessage("Check your email for a link to set your password.");
+  };
+
+  const submit = () => {
+    if (mode === "signin") signIn();
+    else sendResetLink();
+  };
+
+  const submitLabel = mode === "signin" ? "Log in" : "Send reset link";
 
   return (
     <div className="stage">
@@ -43,59 +98,66 @@ export default function LoginPage() {
         <div className="phone-header">
           <div>
             <h2>Login</h2>
-            <div className="sub">We&apos;ll email you a login link</div>
+            <div className="sub">
+              {mode === "signin"
+                ? "Log in with your email and password"
+                : "We'll email you a link to set your password"}
+            </div>
           </div>
         </div>
         <div className="phone-body">
           <div className="card">
-            <div className="subtab-row">
-              <button
-                className={`subtab${role === "coach" ? " active" : ""}`}
-                onClick={() => setRole("coach")}
-              >
-                I&apos;m the Coach
-              </button>
-              <button
-                className={`subtab${role === "parent" ? " active" : ""}`}
-                onClick={() => setRole("parent")}
-              >
-                I&apos;m a Parent
-              </button>
-            </div>
-
             <div className="kicker">Email address</div>
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              style={{
-                width: "100%",
-                border: "1.5px solid var(--line)",
-                borderRadius: "8px",
-                padding: "10px 12px",
-                fontSize: "14px",
-                fontFamily: "inherit",
-                color: "var(--ink)",
-                background: "#fff",
-                marginBottom: "12px",
-              }}
+              style={inputStyle}
             />
+
+            {mode === "signin" && (
+              <>
+                <div className="kicker">Password</div>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  style={inputStyle}
+                />
+              </>
+            )}
+
             <button
               className="btn btn-coral btn-block"
-              onClick={sendLoginLink}
-              disabled={status === "sending" || !email || !role}
+              onClick={submit}
+              disabled={
+                status === "working" || !email || (mode === "signin" && !password)
+              }
             >
-              {status === "sending" ? "Sending…" : "Send login link"}
+              {status === "working" ? "Working…" : submitLabel}
             </button>
-            {status === "sent" && (
-              <p style={{ marginTop: "10px", fontSize: "13px", color: "var(--green)" }}>
-                Check your email for a login link.
-              </p>
+
+            {mode === "signin" && (
+              <button style={linkButtonStyle} onClick={() => switchMode("reset")}>
+                Forgot your password, or logging in for the first time?
+              </button>
             )}
+            {mode === "reset" && (
+              <button style={linkButtonStyle} onClick={() => switchMode("signin")}>
+                Back to log in
+              </button>
+            )}
+
             {status === "error" && (
               <p style={{ marginTop: "10px", fontSize: "13px", color: "var(--red)" }}>
-                {errorMessage}
+                {message}
+              </p>
+            )}
+            {status === "message" && (
+              <p style={{ marginTop: "10px", fontSize: "13px", color: "var(--green)" }}>
+                {message}
               </p>
             )}
           </div>

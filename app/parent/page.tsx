@@ -8,7 +8,11 @@ import { OWNER_EMAIL } from "../../lib/auth";
 type StudentOption = {
   id: string;
   name: string;
-  parent: string;
+  programme: string;
+  day: string;
+  time: string;
+  level: string;
+  location: string;
 };
 
 type AttendanceRecord = {
@@ -48,7 +52,7 @@ function formatDate(dateKey: string): string {
 }
 
 function attendancePillClass(status: string): string {
-  return status === "present" ? "pill pill-green" : "pill pill-red";
+  return status === "present" ? "pill pill-green" : "pill pill-slate";
 }
 
 function attendanceLabel(status: string): string {
@@ -67,12 +71,17 @@ function creditPillClass(status: "available" | "used" | "expired"): string {
   return "pill pill-slate";
 }
 
+function firstName(name: string): string {
+  return name.split(" ")[0];
+}
+
 export default function ParentPage() {
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [students, setStudents] = useState<StudentOption[]>([]);
   const [studentData, setStudentData] = useState<Record<string, StudentData>>({});
+  const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -111,7 +120,7 @@ export default function ParentPage() {
 
     supabase
       .from("students")
-      .select("id, name, parent")
+      .select("id, name, programme, day, time, level, location")
       .eq("email", userEmail)
       .order("name")
       .then(({ data, error }) => {
@@ -120,6 +129,11 @@ export default function ParentPage() {
           return;
         }
         setStudents(data ?? []);
+        if (data && data.length > 0) {
+          setSelectedChildId((prev) =>
+            prev && data.some((s) => s.id === prev) ? prev : data[0].id
+          );
+        }
       });
   }, [userEmail]);
 
@@ -178,6 +192,9 @@ export default function ParentPage() {
     );
   }
 
+  const child = students.find((s) => s.id === selectedChildId) ?? null;
+  const data = child ? studentData[child.id] : undefined;
+
   return (
     <div className="stage">
       <div className="phone">
@@ -186,13 +203,14 @@ export default function ParentPage() {
             <h2>Parent Portal</h2>
             <div className="sub">{userEmail}</div>
           </div>
-          <button
-            className="btn btn-outline btn-sm"
-            style={{ marginLeft: "auto" }}
-            onClick={logOut}
-          >
-            Log out
-          </button>
+          <div style={{ marginLeft: "auto", display: "flex", gap: "6px" }}>
+            <a href="/account" className="btn btn-outline btn-sm">
+              Change password
+            </a>
+            <button className="btn btn-outline btn-sm" onClick={logOut}>
+              Log out
+            </button>
+          </div>
         </div>
         <div className="phone-body">
           {students.length === 0 ? (
@@ -200,15 +218,52 @@ export default function ParentPage() {
               <p>No students found for this account.</p>
             </div>
           ) : (
-            students.map((student) => {
-              const data = studentData[student.id];
-              return (
-                <div key={student.id}>
+            <>
+              {students.length > 1 && (
+                <div className="child-tabs">
+                  {students.map((student) => (
+                    <button
+                      key={student.id}
+                      className={`child-tab${
+                        student.id === selectedChildId ? " active" : ""
+                      }`}
+                      onClick={() => setSelectedChildId(student.id)}
+                    >
+                      <div className="cname">{firstName(student.name)}</div>
+                      <div className="clevel">{student.level}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {child && (
+                <>
                   <div className="card">
-                    <div className="kicker">{student.name}</div>
-                    <div className="sub-block-label" style={{ marginTop: "10px" }}>
-                      Attendance history
+                    <div className="kicker">{child.name}</div>
+                    <div className="lp-field">
+                      <b>Programme</b>
+                      <span>{child.programme}</span>
                     </div>
+                    <div className="lp-field">
+                      <b>Level</b>
+                      <span>{child.level}</span>
+                    </div>
+                    <div className="lp-field">
+                      <b>Day</b>
+                      <span>{child.day}</span>
+                    </div>
+                    <div className="lp-field">
+                      <b>Time</b>
+                      <span>{child.time}</span>
+                    </div>
+                    <div className="lp-field">
+                      <b>Location</b>
+                      <span>{child.location}</span>
+                    </div>
+                  </div>
+
+                  <div className="card">
+                    <div className="kicker">Attendance history</div>
                     {!data || data.attendance.length === 0 ? (
                       <p>No attendance recorded yet.</p>
                     ) : (
@@ -224,24 +279,29 @@ export default function ParentPage() {
                   </div>
 
                   <div className="card">
-                    <div className="kicker">Make-up credits</div>
+                    <div className="kicker">
+                      {firstName(child.name)}&apos;s make-up credits
+                    </div>
                     {!data || data.credits.length === 0 ? (
-                      <p>No make-up credits.</p>
+                      <p>
+                        Earned automatically from a notified absence — up to
+                        one a month, and each one is valid for two months.
+                      </p>
                     ) : (
                       data.credits.map((credit) => {
                         const displayStatus = creditDisplayStatus(credit);
                         return (
                           <div className="credit-card" key={credit.id}>
                             <div className="credit-row">
-                              <span>Issued {formatDate(credit.issued_date)}</span>
+                              <span>
+                                Earned {formatDate(credit.issued_date)}{" "}
+                                <span style={{ color: "var(--slate)" }}>
+                                  · valid until {formatDate(credit.expires_date)}
+                                </span>
+                              </span>
                               <span className={creditPillClass(displayStatus)}>
                                 {displayStatus[0].toUpperCase() +
                                   displayStatus.slice(1)}
-                              </span>
-                            </div>
-                            <div className="credit-row">
-                              <span className="slot-meta">
-                                Expires {formatDate(credit.expires_date)}
                               </span>
                             </div>
                           </div>
@@ -249,9 +309,9 @@ export default function ParentPage() {
                       })
                     )}
                   </div>
-                </div>
-              );
-            })
+                </>
+              )}
+            </>
           )}
         </div>
       </div>
