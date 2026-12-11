@@ -258,9 +258,11 @@ input, textarea{font-size:16px;}
 .stage-bars span{width:9px; height:14px; border-radius:4px; background:#D5E6E8; box-sizing:border-box;}
 .stage-bars span.on{background:var(--teal);}
 .stage-meter.s4:not(.delta-up):not(.delta-down) .stage-bars span.on{background:var(--sun);}
-/* Lesson change: grey = already had, green = grew, red = went back. */
+/* Lesson change: dark grey = already had, light grey = not yet, green = grew, red = went back. */
+.stage-meter.delta-up .stage-bars span,
+.stage-meter.delta-down .stage-bars span{background:#E8EEF0;}
 .stage-meter.delta-up .stage-bars span.on,
-.stage-meter.delta-down .stage-bars span.on{background:#B7C9CC;}
+.stage-meter.delta-down .stage-bars span.on{background:#6B8186;}
 .stage-bars span.gain{background:var(--go);}
 .stage-bars span.lost{background:var(--red-pale); border:1.5px solid var(--red);}
 .stage-label{font-size:12.5px; font-weight:800; color:var(--teal-ink); white-space:nowrap; min-width:78px;}
