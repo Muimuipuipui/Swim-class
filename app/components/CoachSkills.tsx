@@ -98,8 +98,23 @@ export default function CoachSkills({
   const wentBack = dayChanges.filter((c) => c.to < c.from).length;
   const movedToday = dayChanges.map((c) => c.skillId);
   // Skills moved today plus what to teach next, kept in curriculum order so nothing jumps while tapping.
-  const nextUp = new Set(todo.filter((s) => !movedToday.includes(s.id)).slice(0, SHOW_NEXT).map((s) => s.id));
-  const todayList = level.skills.filter((s) => movedToday.includes(s.id) || nextUp.has(s.id));
+  // Skip anything already at Test standard before this lesson (unless it went back today).
+  const nextUp = new Set(
+    todo
+      .filter((s) => !movedToday.includes(s.id) && stageBefore(history, s.id, today) < DONE)
+      .slice(0, SHOW_NEXT)
+      .map((s) => s.id),
+  );
+  const todayList = level.skills.filter((s) => {
+    const prior = stageBefore(history, s.id, today);
+    if (movedToday.includes(s.id)) {
+      const change = dayChanges.find((c) => c.skillId === s.id);
+      // Already mastered before today and only stayed at done — don't keep it in the lesson card.
+      if (prior >= DONE && change && change.to >= DONE && change.from >= DONE) return false;
+      return true;
+    }
+    return nextUp.has(s.id);
+  });
 
   // The message parents get: what moved today, the note, and a link to see more.
   const summary = () => {
@@ -133,19 +148,14 @@ export default function CoachSkills({
     const logged = stageOn(history, skill.id, today);
     const now = logged ?? prior;
     const changed = logged !== null && logged !== prior;
-    const direction = changed ? (logged > prior ? "up" : "down") : "";
+    const direction = changed ? (logged! > prior ? "up" : "down") : "";
     return (
       <div key={skill.id} className={`lesson-skill${direction ? ` ${direction}` : ""}`}>
         <div className="lesson-skill-top">
           <span className="lesson-skill-name">{skill.label}</span>
-          <StageMeter stage={now} label />
+          {/* Grey = already had, green = grew, red = went back — same as parent view. */}
+          <StageMeter stage={now} from={changed ? prior : undefined} label />
         </div>
-        <p className="lesson-skill-before">Before this lesson: {STAGES[prior]}</p>
-        {changed && (
-          <p className={`lesson-skill-now ${direction}`}>
-            This lesson: {changePhrase(prior, logged)} · {changeWord(prior, logged)}
-          </p>
-        )}
         <div className="step-row">
           <button
             type="button"
@@ -221,7 +231,7 @@ export default function CoachSkills({
               : "Nothing logged yet"}
           </span>
         </div>
-        <p className="skills-hint">Moved up and Went back change only this lesson. Earlier lessons stay as they were.</p>
+        <p className="skills-hint">Green bar = grew this lesson. Grey = already had. Red = went back. Earlier lessons stay as they were.</p>
         {todayList.map(lessonSkill)}
         <div className="note-row">
           <textarea
@@ -309,17 +319,12 @@ export default function CoachSkills({
               {isOpen && (
                 <div className="hist-body">
                   {changes.length === 0 && <p className="muted">No skills moved this day.</p>}
-                  {changes.map((c) => {
-                    const direction = c.to > c.from ? "up" : "down";
-                    return (
-                      <div key={c.skillId} className="hist-line">
-                        <span>{skillName.get(c.skillId)}</span>
-                        <span className={`hist-step ${direction}`}>
-                          {changePhrase(c.from, c.to)} · {changeWord(c.from, c.to)}
-                        </span>
-                      </div>
-                    );
-                  })}
+                  {changes.map((c) => (
+                    <div key={c.skillId} className="hist-line">
+                      <span>{skillName.get(c.skillId)}</span>
+                      <StageMeter stage={c.to} from={c.from} label />
+                    </div>
+                  ))}
                   {lessonNotes[date] && <p className="hist-note">“{lessonNotes[date]}”</p>}
                 </div>
               )}
