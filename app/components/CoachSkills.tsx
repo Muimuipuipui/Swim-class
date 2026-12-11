@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { levelName } from "../../lib/display";
-import { DONE, STAGES, groupByPart, levelFor, nextLevel, nextStage, paceFor, PACE_LABEL, stageSummary } from "../../lib/skills";
+import { levelName, fromDateKey, shortDate } from "../../lib/display";
+import { DONE, STAGES, stepTimeline, type SkillEvent, groupByPart, levelFor, nextLevel, nextStage, paceFor, PACE_LABEL, stageSummary } from "../../lib/skills";
 import StageMeter from "./StageMeter";
 import Fold from "./Fold";
 
@@ -17,6 +17,10 @@ type Props = {
   // were tracked here. Then lesson counts are incomplete, so no Ahead/Behind.
   levelStartKnown: boolean;
   note: string;
+  // Every saved step for this swimmer, the days they swam, and each day's note.
+  history: SkillEvent[];
+  lessonDates: string[];
+  lessonNotes: Record<string, string>;
   onStepSkill: (skillId: string) => void;
   onSaveNote: (note: string) => void;
   onMoveUp: (nextCode: string) => void;
@@ -33,12 +37,16 @@ export default function CoachSkills({
   lessonsAtLevel,
   levelStartKnown,
   note,
+  history,
+  lessonDates,
+  lessonNotes,
   onStepSkill,
   onSaveNote,
   onMoveUp,
 }: Props) {
   const [draft, setDraft] = useState(note);
   const [savedNote, setSavedNote] = useState(note);
+  const [openLesson, setOpenLesson] = useState<string | null>(null);
   if (savedNote !== note) {
     // A different day was picked: show that day's note.
     setSavedNote(note);
@@ -58,6 +66,21 @@ export default function CoachSkills({
   const todo = level.skills
     .filter((s) => stageOf(s.id) < DONE)
     .sort((a, b) => stageOf(b.id) - stageOf(a.id));
+  const day = (key: string) => fromDateKey(key).toLocaleDateString("en-SG", { day: "numeric", month: "short" });
+  // "With help 28 Nov · On own 5 Dec": when each step was reached.
+  const timeline = (skillId: string) =>
+    stepTimeline(history, skillId)
+      .map((t) => `${STAGES[t.stage]} ${day(t.date)}`)
+      .join(" · ");
+
+  // Lesson history: every day swum or with a skill change, newest first.
+  const skillName = new Map(level.skills.map((s) => [s.id, s.label]));
+  const levelEvents = history.filter((e) => skillName.has(e.skillId));
+  const lessonDays = [...new Set([...lessonDates, ...levelEvents.map((e) => e.date), ...Object.keys(lessonNotes)])].sort(
+    (a, b) => b.localeCompare(a)
+  );
+  const changesOn = (date: string) => levelEvents.filter((e) => e.date === date);
+
   const skillButton = (skill: (typeof level.skills)[number]) => {
     const stage = stageOf(skill.id);
     return (
@@ -67,7 +90,10 @@ export default function CoachSkills({
         onClick={() => onStepSkill(skill.id)}
         aria-label={`${skill.label}: ${STAGES[stage]}. Tap for ${STAGES[nextStage(stage)]}.`}
       >
-        <span className="skill-btn-label">{skill.label}</span>
+        <span className="skill-btn-label">
+          {skill.label}
+          {timeline(skill.id) && <span className="skill-dates">{timeline(skill.id)}</span>}
+        </span>
         <StageMeter stage={stage} label />
       </button>
     );
@@ -118,6 +144,49 @@ export default function CoachSkills({
             {g.skills.map(skillButton)}
           </Fold>
         ))}
+      </Fold>
+
+      <Fold
+        title="Lesson history"
+        summary={
+          lessonDays.length
+            ? `${lessonDays.length} ${lessonDays.length === 1 ? "lesson" : "lessons"} · last ${shortDate(fromDateKey(lessonDays[0]))}`
+            : "No lessons logged yet"
+        }
+      >
+        {lessonDays.map((date) => {
+          const changes = changesOn(date);
+          const isOpen = openLesson === date;
+          return (
+            <div key={date} className="hist-lesson">
+              <button
+                className="hist-head"
+                onClick={() => setOpenLesson(isOpen ? null : date)}
+                aria-expanded={isOpen}
+              >
+                <span>{shortDate(fromDateKey(date))}</span>
+                {changes.length > 0 && (
+                  <span className="pill pill-sun">
+                    {changes.length} {changes.length === 1 ? "skill" : "skills"}
+                  </span>
+                )}
+                <span className="chev" aria-hidden="true">{isOpen ? "⌄" : "›"}</span>
+              </button>
+              {isOpen && (
+                <div className="hist-body">
+                  {changes.length === 0 && <p className="muted">No skill steps saved this lesson.</p>}
+                  {changes.map((c) => (
+                    <div key={c.skillId} className="hist-line">
+                      <span>{skillName.get(c.skillId)}</span>
+                      <span className="hist-step">{c.stage === 0 ? "Cleared" : STAGES[c.stage]}</span>
+                    </div>
+                  ))}
+                  {lessonNotes[date] && <p className="hist-note">“{lessonNotes[date]}”</p>}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </Fold>
 
       <Fold title="Note for parents" summary={note ? `“${note}”` : "No note yet"}>

@@ -13,7 +13,6 @@ import { DONE, groupByPart, levelFor, stageSummary } from "../../lib/skills";
 import {
   levelName,
   nextLessonDate,
-  toDateKey,
   fromDateKey,
   shortDate,
   longDate,
@@ -35,14 +34,6 @@ type AttendanceRecord = {
   status: string;
 };
 
-type CreditRecord = {
-  id: string;
-  issued_date: string;
-  expires_date: string;
-  status: string;
-  used_date: string | null;
-};
-
 type TickRecord = {
   skill_id: string;
   achieved_on: string;
@@ -56,16 +47,9 @@ type NoteRecord = {
 
 type StudentData = {
   attendance?: AttendanceRecord[];
-  credits?: CreditRecord[];
   ticks?: TickRecord[];
   notes?: NoteRecord[];
 };
-
-function creditDisplayStatus(credit: CreditRecord): "available" | "used" | "expired" {
-  if (credit.status === "used") return "used";
-  if (credit.expires_date < toDateKey(new Date())) return "expired";
-  return "available";
-}
 
 function monthYear(dateKey: string): string {
   return fromDateKey(dateKey).toLocaleDateString("en-SG", { month: "short", year: "numeric" });
@@ -88,7 +72,6 @@ export default function ParentPage() {
   const [studentData, setStudentData] = useState<Record<string, StudentData>>({});
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [showAllLessons, setShowAllLessons] = useState(false);
-  const [showPastCredits, setShowPastCredits] = useState(false);
   const [openSkill, setOpenSkill] = useState<string | null>(null);
   const [openLesson, setOpenLesson] = useState<string | null>(null);
   // Sections start folded so parents see every header and its summary first.
@@ -216,21 +199,6 @@ export default function ParentPage() {
           }));
         });
 
-      supabase
-        .from("credits")
-        .select("id, issued_date, expires_date, status, used_date")
-        .eq("student_id", student.id)
-        .order("issued_date", { ascending: false })
-        .then(({ data, error }) => {
-          if (error) {
-            console.error("Failed to load credits:", error);
-            return;
-          }
-          setStudentData((prev) => ({
-            ...prev,
-            [student.id]: { ...prev[student.id], credits: data ?? [] },
-          }));
-        });
     });
   }, [students]);
 
@@ -254,17 +222,12 @@ export default function ParentPage() {
   const child = students.find((s) => s.id === selectedChildId) ?? null;
   const data = child ? studentData[child.id] : undefined;
   const attendance = data?.attendance ?? [];
-  const credits = data?.credits ?? [];
-  const loaded = data?.attendance !== undefined && data?.credits !== undefined;
+  const loaded = data?.attendance !== undefined;
 
   const lessonsAttended = attendance.filter((a) => a.status === "present").length;
   const missed = attendance.length - lessonsAttended;
   // Lessons are only counted from when the coach started using this app.
   const firstLogged = attendance.length ? attendance[attendance.length - 1].date : null;
-  const availableCredits = credits
-    .filter((c) => creditDisplayStatus(c) === "available")
-    .sort((a, b) => a.expires_date.localeCompare(b.expires_date));
-  const pastCredits = credits.filter((c) => creditDisplayStatus(c) !== "available");
   const visibleLessons = showAllLessons ? attendance : attendance.slice(0, RECENT_LESSONS);
   const nextLesson = child ? nextLessonDate(child.day) : null;
 
@@ -347,7 +310,6 @@ export default function ParentPage() {
                       onClick={() => {
                         setSelectedChildId(student.id);
                         setShowAllLessons(false);
-                        setShowPastCredits(false);
                       }}
                     >
                       <div className="cname">{firstName(student.name)}</div>
@@ -477,19 +439,6 @@ export default function ParentPage() {
                     </span>
                   </div>
 
-                  {availableCredits.length > 0 && (
-                    <div className="notice-card">
-                      <strong>
-                        {firstName(child.name)} has {availableCredits.length} make-up{" "}
-                        {availableCredits.length === 1 ? "class" : "classes"} to use.
-                      </strong>
-                      <span>
-                        Message your coach to book one before{" "}
-                        {shortDate(fromDateKey(availableCredits[0].expires_date))}.
-                      </span>
-                    </div>
-                  )}
-
                   <Section
                     title="Recent lessons"
                     summary={
@@ -571,65 +520,6 @@ export default function ParentPage() {
                     )}
                   </Section>
 
-                  <Section
-                    title="Make-up classes"
-                    summary={
-                      availableCredits.length
-                        ? `${availableCredits.length} to use`
-                        : "None to use right now"
-                    }
-                    open={openSections.has("makeups")}
-                    onToggle={() => toggleSection("makeups")}
-                  >
-                    {availableCredits.length === 0 ? (
-                      <p className="muted">
-                        If {firstName(child.name)} misses a lesson and you let
-                        your coach know, you get a make-up class (up to one a
-                        month, valid for two months).
-                      </p>
-                    ) : (
-                      availableCredits.map((credit) => (
-                        <div className="list-line" key={credit.id}>
-                          <span>
-                            Use by {shortDate(fromDateKey(credit.expires_date))}
-                          </span>
-                          <span className="pill pill-green">Available</span>
-                        </div>
-                      ))
-                    )}
-                    {pastCredits.length > 0 && (
-                      <>
-                        <button
-                          className="text-button"
-                          onClick={() => setShowPastCredits((v) => !v)}
-                        >
-                          {showPastCredits
-                            ? "Hide past make-ups"
-                            : `Past make-ups (${pastCredits.length})`}
-                        </button>
-                        {showPastCredits &&
-                          pastCredits.map((credit) => {
-                            const status = creditDisplayStatus(credit);
-                            return (
-                              <div className="list-line" key={credit.id}>
-                                <span className="muted">
-                                  From {shortDate(fromDateKey(credit.issued_date))}
-                                </span>
-                                <span
-                                  className={
-                                    status === "expired"
-                                      ? "pill pill-amber"
-                                      : "pill pill-slate"
-                                  }
-                                >
-                                  {status === "expired" ? "Expired" : "Used"}
-                                </span>
-                              </div>
-                            );
-                          })}
-                      </>
-                    )}
-                  </Section>
                 </>
               )}
             </>

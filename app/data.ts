@@ -8,7 +8,6 @@ export type Student = {
   time: string;
   level: string;
   location: string;
-  makeup?: boolean;
 };
 
 export const STUDENTS: Student[] = [
