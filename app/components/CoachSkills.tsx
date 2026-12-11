@@ -2,16 +2,21 @@
 
 import { useState } from "react";
 import { levelName } from "../../lib/display";
-import { levelFor, nextLevel, paceFor, PACE_LABEL } from "../../lib/skills";
+import { DONE, STAGES, levelFor, nextLevel, nextStage, paceFor, PACE_LABEL } from "../../lib/skills";
+import StageMeter from "./StageMeter";
 
 type Props = {
   studentId: string;
   name: string;
   levelCode: string;
-  ticked: Set<string>;
+  // Each skill's step: 1 Introduced, 2 Practising, 3 Nearly there, 4 Done. Missing = not started.
+  stages: Map<string, number>;
   lessonsAtLevel: number;
+  // False when the child was already part-way through this level before lessons
+  // were tracked here. Then lesson counts are incomplete, so no Ahead/Behind.
+  levelStartKnown: boolean;
   note: string;
-  onToggleSkill: (skillId: string) => void;
+  onStepSkill: (skillId: string) => void;
   onSaveNote: (note: string) => void;
   onMoveUp: (nextCode: string) => void;
 };
@@ -23,10 +28,11 @@ export default function CoachSkills({
   studentId,
   name,
   levelCode,
-  ticked,
+  stages,
   lessonsAtLevel,
+  levelStartKnown,
   note,
-  onToggleSkill,
+  onStepSkill,
   onSaveNote,
   onMoveUp,
 }: Props) {
@@ -42,12 +48,16 @@ export default function CoachSkills({
   const level = levelFor(levelCode);
   if (!level) return null;
 
-  const done = level.skills.filter((s) => ticked.has(s.id)).length;
+  const stageOf = (id: string) => stages.get(id) ?? 0;
+  const done = level.skills.filter((s) => stageOf(s.id) === DONE).length;
   const total = level.skills.length;
   const allDone = done === total;
   const pace = paceFor(level, done, lessonsAtLevel);
   const next = nextLevel(level.code);
-  const todo = level.skills.filter((s) => !ticked.has(s.id));
+  // "Teach next": skills already under way first, then new ones.
+  const todo = level.skills
+    .filter((s) => stageOf(s.id) < DONE)
+    .sort((a, b) => stageOf(b.id) - stageOf(a.id));
   const shown = showAll ? level.skills : todo.slice(0, SHOW_NEXT);
 
   return (
@@ -55,15 +65,23 @@ export default function CoachSkills({
       <div className="pace-row">
         <div>
           <div className="pace-lesson">
-            Lesson {lessonsAtLevel + 1} of about {level.lessons}
+            {levelStartKnown
+              ? `Lesson ${lessonsAtLevel + 1} of about ${level.lessons}`
+              : `${lessonsAtLevel} ${lessonsAtLevel === 1 ? "lesson" : "lessons"} logged here`}
           </div>
           <div className="pace-count">
             {done} of {total} skills
           </div>
         </div>
-        <span className={`pill ${allDone ? "pill-sun" : pace === "behind" ? "pill-red" : "pill-green"}`}>
-          {allDone ? "Ready to move up" : PACE_LABEL[pace]}
-        </span>
+        {allDone ? (
+          <span className="pill pill-sun">Ready to move up</span>
+        ) : levelStartKnown ? (
+          <span className={`pill ${pace === "behind" ? "pill-red" : "pill-green"}`}>{PACE_LABEL[pace]}</span>
+        ) : (
+          <span className="pill pill-slate" title="Started this level before lessons were tracked here">
+            Pace from next level
+          </span>
+        )}
       </div>
 
       {allDone && next && (
@@ -75,23 +93,18 @@ export default function CoachSkills({
       {shown.length > 0 && (
         <>
           <div className="skills-heading">{showAll ? "All skills" : "Teach next"}</div>
+          <p className="skills-hint">Tap a skill to move it one step.</p>
           {shown.map((skill) => {
-            const isOn = ticked.has(skill.id);
+            const stage = stageOf(skill.id);
             return (
               <button
                 key={skill.id}
-                className={`skill-btn${isOn ? " on" : ""}`}
-                onClick={() => onToggleSkill(skill.id)}
-                aria-pressed={isOn}
+                className={`skill-btn stage-${stage}`}
+                onClick={() => onStepSkill(skill.id)}
+                aria-label={`${skill.label}: ${STAGES[stage]}. Tap for ${STAGES[nextStage(stage)]}.`}
               >
-                <span className="skill-box" aria-hidden="true">
-                  {isOn && (
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round">
-                      <path d="M5 12l5 5 9-10" />
-                    </svg>
-                  )}
-                </span>
-                {skill.label}
+                <span className="skill-btn-label">{skill.label}</span>
+                <StageMeter stage={stage} label />
               </button>
             );
           })}

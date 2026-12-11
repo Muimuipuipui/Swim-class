@@ -6,7 +6,8 @@ import { supabase } from "../../lib/supabase";
 import { OWNER_EMAIL } from "../../lib/auth";
 import Brand from "../components/Brand";
 import SkillRow from "../components/SkillRow";
-import { levelFor, paceFor, PACE_LABEL } from "../../lib/skills";
+import Section from "../components/Section";
+import { DONE, levelFor } from "../../lib/skills";
 import {
   levelName,
   nextLessonDate,
@@ -43,6 +44,7 @@ type CreditRecord = {
 type TickRecord = {
   skill_id: string;
   achieved_on: string;
+  stage?: number | null;
 };
 
 type NoteRecord = {
@@ -63,6 +65,10 @@ function creditDisplayStatus(credit: CreditRecord): "available" | "used" | "expi
   return "available";
 }
 
+function monthYear(dateKey: string): string {
+  return fromDateKey(dateKey).toLocaleDateString("en-SG", { month: "short", year: "numeric" });
+}
+
 function firstName(name: string): string {
   return name.split(" ")[0];
 }
@@ -80,6 +86,15 @@ export default function ParentPage() {
   const [showPastCredits, setShowPastCredits] = useState(false);
   const [openSkill, setOpenSkill] = useState<string | null>(null);
   const [openLesson, setOpenLesson] = useState<string | null>(null);
+  // Sections start folded so parents see every header and its summary first.
+  const [openSections, setOpenSections] = useState<Set<string>>(new Set());
+  const toggleSection = (key: string) =>
+    setOpenSections((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -162,17 +177,26 @@ export default function ParentPage() {
           }));
         });
 
-      supabase
-        .from("skill_ticks")
-        .select("skill_id, achieved_on")
-        .eq("student_id", student.id)
-        .then(({ data, error }) => {
-          if (error) console.error("Failed to load skills:", error);
-          setStudentData((prev) => ({
-            ...prev,
-            [student.id]: { ...prev[student.id], ticks: data ?? [] },
-          }));
-        });
+      const loadTicks = async (): Promise<TickRecord[]> => {
+        const withStage = await supabase
+          .from("skill_ticks")
+          .select("skill_id, achieved_on, stage")
+          .eq("student_id", student.id);
+        if (!withStage.error) return withStage.data ?? [];
+        // Database without the stage column yet: every saved skill counts as done.
+        const plain = await supabase
+          .from("skill_ticks")
+          .select("skill_id, achieved_on")
+          .eq("student_id", student.id);
+        if (plain.error) console.error("Failed to load skills:", plain.error);
+        return plain.data ?? [];
+      };
+      loadTicks().then((ticks) =>
+        setStudentData((prev) => ({
+          ...prev,
+          [student.id]: { ...prev[student.id], ticks },
+        }))
+      );
 
       supabase
         .from("lesson_notes")
@@ -229,6 +253,9 @@ export default function ParentPage() {
   const loaded = data?.attendance !== undefined && data?.credits !== undefined;
 
   const lessonsAttended = attendance.filter((a) => a.status === "present").length;
+  const missed = attendance.length - lessonsAttended;
+  // Lessons are only counted from when the coach started using this app.
+  const firstLogged = attendance.length ? attendance[attendance.length - 1].date : null;
   const availableCredits = credits
     .filter((c) => creditDisplayStatus(c) === "available")
     .sort((a, b) => a.expires_date.localeCompare(b.expires_date));
@@ -237,21 +264,28 @@ export default function ParentPage() {
   const nextLesson = child ? nextLessonDate(child.day) : null;
 
   const level = child ? levelFor(child.level) : undefined;
-  const tickedIds = new Set((data?.ticks ?? []).map((t) => t.skill_id));
-  const skillsDone = level ? level.skills.filter((sk) => tickedIds.has(sk.id)).length : 0;
-  const lessonsAtLevel = attendance.filter(
-    (a) => a.status === "present" && a.date >= (child?.level_started_on ?? "")
-  ).length;
-  const pace = level ? paceFor(level, skillsDone, lessonsAtLevel) : null;
+  const tickById = new Map((data?.ticks ?? []).map((t) => [t.skill_id, t]));
+  const stageOf = (skillId: string) => {
+    const t = tickById.get(skillId);
+    return t ? (t.stage ?? DONE) : 0;
+  };
+  const skillsDone = level ? level.skills.filter((sk) => stageOf(sk.id) === DONE).length : 0;
+  const skillsUnderway = level
+    ? level.skills.filter((sk) => stageOf(sk.id) > 0 && stageOf(sk.id) < DONE).length
+    : 0;
+  // The bar fills a little for every step, not just finished skills.
+  const progress = level
+    ? level.skills.reduce((sum, sk) => sum + stageOf(sk.id), 0) / (level.skills.length * DONE)
+    : 0;
   const nextIds = new Set(
-    level ? level.skills.filter((sk) => !tickedIds.has(sk.id)).slice(0, 2).map((sk) => sk.id) : []
+    level ? level.skills.filter((sk) => stageOf(sk.id) === 0).slice(0, 2).map((sk) => sk.id) : []
   );
   const noteByDate = new Map((data?.notes ?? []).filter((n) => n.note).map((n) => [n.date, n.note]));
   const lastNote = (data?.notes ?? []).find((n) => n.note);
   const skillsLearnedOn = (date: string) =>
     level
       ? level.skills.filter((sk) =>
-          (data?.ticks ?? []).some((t) => t.skill_id === sk.id && t.achieved_on === date)
+          tickById.get(sk.id)?.achieved_on === date
         )
       : [];
   const skillToggle = (key: string) => (open: boolean) =>
@@ -261,7 +295,7 @@ export default function ParentPage() {
   const learnedLastLesson =
     level && lastLessonDate
       ? level.skills.filter((sk) =>
-          (data?.ticks ?? []).some((t) => t.skill_id === sk.id && t.achieved_on === lastLessonDate)
+          tickById.get(sk.id)?.achieved_on === lastLessonDate
         )
       : [];
 
@@ -327,21 +361,18 @@ export default function ParentPage() {
                       <div className="progress-track" aria-hidden="true">
                         <div
                           className="progress-fill"
-                          style={{ width: `${(skillsDone / level.skills.length) * 100}%` }}
+                          style={{ width: `${progress * 100}%` }}
                         />
                       </div>
                     )}
                     <div className="hero-foot">
                       <span>
                         {loaded ? lessonsAttended : "–"}{" "}
-                        {lessonsAttended === 1 ? "lesson" : "lessons"} attended
+                        {lessonsAttended === 1 ? "lesson" : "lessons"}
+                        {firstLogged ? ` since ${monthYear(firstLogged)}` : " attended"}
                       </span>
-                      {level && pace && loaded && (
-                        <span>
-                          {skillsDone === level.skills.length
-                            ? "Ready for the next level"
-                            : PACE_LABEL[pace]}
-                        </span>
+                      {level && loaded && skillsDone === level.skills.length && (
+                        <span>Ready for the next level</span>
                       )}
                     </div>
                     <svg
@@ -358,15 +389,18 @@ export default function ParentPage() {
                   </div>
 
                   {lastLessonDate && (
-                    <div className="card">
-                      <div className="list-line" style={{ padding: 0 }}>
-                        <span className="section-title" style={{ margin: 0 }}>
-                          Last lesson
-                        </span>
-                        <span className="muted" style={{ fontSize: "13px" }}>
-                          {shortDate(fromDateKey(lastLessonDate))}
-                        </span>
-                      </div>
+                    <Section
+                      title="Last lesson"
+                      summary={`${shortDate(fromDateKey(lastLessonDate))}${
+                        learnedLastLesson.length
+                          ? ` · ${learnedLastLesson.length} ${learnedLastLesson.length === 1 ? "skill" : "skills"} moved forward`
+                          : lastNote && lastNote.date === lastLessonDate
+                            ? " · note from the coach"
+                            : ""
+                      }`}
+                      open={openSections.has("last")}
+                      onToggle={() => toggleSection("last")}
+                    >
                       {lastNote && lastNote.date === lastLessonDate && (
                         <p className="note-text">{lastNote.note}</p>
                       )}
@@ -376,7 +410,8 @@ export default function ParentPage() {
                             <SkillRow
                               key={sk.id}
                               skill={sk}
-                              status="new"
+                              stage={stageOf(sk.id)}
+                              fresh
                               open={openSkill === `last:${sk.id}`}
                               onOpen={skillToggle(`last:${sk.id}`)}
                             />
@@ -389,13 +424,17 @@ export default function ParentPage() {
                           lessons will show here.
                         </p>
                       )}
-                    </div>
+                    </Section>
                   )}
 
                   {level && (
-                    <div className="card">
-                      <div className="section-title">{levelName(child.level)} skills</div>
-                      <p className="hint">Tap a skill to watch it.</p>
+                    <Section
+                      title={`${levelName(child.level)} skills`}
+                      summary={`${skillsDone} done · ${skillsUnderway} under way · ${level.skills.length - skillsDone - skillsUnderway} to go`}
+                      open={openSections.has("skills")}
+                      onToggle={() => toggleSection("skills")}
+                    >
+                      <p className="hint">Tap a skill to watch it. The bars show how far along it is.</p>
                       {level.skills.map((sk, i) => (
                         <div key={sk.id}>
                           {sk.part && sk.part !== level.skills[i - 1]?.part && (
@@ -403,13 +442,14 @@ export default function ParentPage() {
                           )}
                           <SkillRow
                             skill={sk}
-                            status={tickedIds.has(sk.id) ? "done" : nextIds.has(sk.id) ? "next" : "later"}
+                            stage={stageOf(sk.id)}
+                            upNext={nextIds.has(sk.id)}
                             open={openSkill === `level:${sk.id}`}
                             onOpen={skillToggle(`level:${sk.id}`)}
                           />
                         </div>
                       ))}
-                    </div>
+                    </Section>
                   )}
 
                   <div className="notice-card" style={{ marginTop: "14px" }}>
@@ -437,8 +477,16 @@ export default function ParentPage() {
                     </div>
                   )}
 
-                  <div className="card">
-                    <div className="section-title">Recent lessons</div>
+                  <Section
+                    title="Recent lessons"
+                    summary={
+                      !loaded
+                        ? "Loading…"
+                        : `${lessonsAttended} swam${missed ? ` · ${missed} missed` : ""}`
+                    }
+                    open={openSections.has("lessons")}
+                    onToggle={() => toggleSection("lessons")}
+                  >
                     {!loaded ? (
                       <p className="muted">Loading…</p>
                     ) : attendance.length === 0 ? (
@@ -462,7 +510,7 @@ export default function ParentPage() {
                                 <span className="right">
                                   {learned.length > 0 && (
                                     <span className="pill pill-sun">
-                                      {learned.length} new
+                                      {learned.length} progressed
                                     </span>
                                   )}
                                   <span className={swam ? "pill pill-green" : "pill pill-slate"}>
@@ -478,7 +526,8 @@ export default function ParentPage() {
                                     <SkillRow
                                       key={sk.id}
                                       skill={sk}
-                                      status="new"
+                                      stage={stageOf(sk.id)}
+                                      fresh
                                       open={openSkill === `lesson:${record.date}:${sk.id}`}
                                       onOpen={skillToggle(`lesson:${record.date}:${sk.id}`)}
                                     />
@@ -507,10 +556,18 @@ export default function ParentPage() {
                         )}
                       </>
                     )}
-                  </div>
+                  </Section>
 
-                  <div className="card">
-                    <div className="section-title">Make-up classes</div>
+                  <Section
+                    title="Make-up classes"
+                    summary={
+                      availableCredits.length
+                        ? `${availableCredits.length} to use`
+                        : "None to use right now"
+                    }
+                    open={openSections.has("makeups")}
+                    onToggle={() => toggleSection("makeups")}
+                  >
                     {availableCredits.length === 0 ? (
                       <p className="muted">
                         If {firstName(child.name)} misses a lesson and you let
@@ -559,7 +616,7 @@ export default function ParentPage() {
                           })}
                       </>
                     )}
-                  </div>
+                  </Section>
                 </>
               )}
             </>

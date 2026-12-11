@@ -2,26 +2,25 @@
 
 import SwimScene, { SCENE_CAPTION } from "./SwimScene";
 import ClipPlayer from "./ClipPlayer";
+import StageMeter from "./StageMeter";
 import type { Skill } from "../../lib/skills";
 
 type Props = {
   skill: Skill;
-  status?: "done" | "next" | "later" | "new";
+  // How far along it is (0 = not started … 4 = done).
+  stage: number;
+  // Moved forward in the lesson being shown.
+  fresh?: boolean;
+  // Not started yet, but it's one of the next ones to learn.
+  upNext?: boolean;
   open: boolean;
   onOpen: (open: boolean) => void;
 };
 
-const STATUS: Record<string, { label: string; pill: string }> = {
-  done: { label: "Done", pill: "pill pill-green" },
-  new: { label: "New", pill: "pill pill-green" },
-  next: { label: "Working on", pill: "pill pill-sun" },
-  later: { label: "Later", pill: "pill pill-slate" },
-};
 
 // One skill a parent can tap (or hover on a computer) to watch it: SwimSafer's own
 // video clip for Stage 1 to Gold, or a little cartoon for our Foundation steps.
-export default function SkillRow({ skill, status, open, onOpen }: Props) {
-  const badge = status ? STATUS[status] : null;
+export default function SkillRow({ skill, stage, fresh, upNext, open, onOpen }: Props) {
   return (
     <div
       className={`skill-row${open ? " open" : ""}`}
@@ -38,7 +37,13 @@ export default function SkillRow({ skill, status, open, onOpen }: Props) {
           </svg>
         </span>
         <span className="skill-row-label">{skill.label}</span>
-        {badge && <span className={badge.pill}>{badge.label}</span>}
+        {stage === 0 ? (
+          <span className={upNext ? "pill pill-sun" : "pill pill-slate"}>{upNext ? "Up next" : "Not started"}</span>
+        ) : (
+          <span className={`stage-pill${fresh ? " fresh" : ""}`}>
+            <StageMeter stage={stage} label />
+          </span>
+        )}
       </button>
       {open && (
         <div className="skill-preview">

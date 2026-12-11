@@ -8,6 +8,7 @@ import { supabase } from "../lib/supabase";
 import { OWNER_EMAIL } from "../lib/auth";
 import { levelName, toDateKey, longDate } from "../lib/display";
 import CoachSkills from "./components/CoachSkills";
+import { DONE, nextStage } from "../lib/skills";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -136,7 +137,7 @@ export default function Home() {
 
   // Skill tracking: current level per swimmer, ticked skills, lessons attended, notes.
   const [levels, setLevels] = useState<Record<string, { level: string; startedOn: string | null }>>({});
-  const [ticks, setTicks] = useState<Record<string, Set<string>>>({});
+  const [ticks, setTicks] = useState<Record<string, Map<string, number>>>({});
   const [presentDates, setPresentDates] = useState<Record<string, string[]>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
 
@@ -161,20 +162,21 @@ export default function Home() {
         }
         setLevels(next);
       });
-    supabase
-      .from("skill_ticks")
-      .select("student_id, skill_id")
-      .then(({ data, error }) => {
-        if (error) {
-          console.error("Failed to load skills:", error);
-          return;
-        }
-        const next: Record<string, Set<string>> = {};
-        for (const row of data ?? []) {
-          (next[row.student_id] ??= new Set()).add(row.skill_id);
-        }
-        setTicks(next);
-      });
+    const loadTicks = async (): Promise<{ student_id: string; skill_id: string; stage?: number | null }[]> => {
+      const withStage = await supabase.from("skill_ticks").select("student_id, skill_id, stage");
+      if (!withStage.error) return withStage.data ?? [];
+      // Database without the stage column yet: every saved skill counts as done.
+      const plain = await supabase.from("skill_ticks").select("student_id, skill_id");
+      if (plain.error) console.error("Failed to load skills:", plain.error);
+      return plain.data ?? [];
+    };
+    loadTicks().then((rows) => {
+      const next: Record<string, Map<string, number>> = {};
+      for (const row of rows) {
+        (next[row.student_id] ??= new Map()).set(row.skill_id, row.stage ?? DONE);
+      }
+      setTicks(next);
+    });
     supabase
       .from("attendance")
       .select("student_id, date")
@@ -215,22 +217,34 @@ export default function Home() {
     return (presentDates[studentId] ?? []).filter((d) => d >= startedOn && d < todayKey).length;
   };
 
-  const toggleSkill = (studentId: string, skillId: string) => {
-    const has = ticks[studentId]?.has(skillId) ?? false;
+  // One tap moves a skill one step: Introduced → Practising → Nearly there → Done → (clear).
+  const stepSkill = (studentId: string, skillId: string) => {
+    const stage = nextStage(ticks[studentId]?.get(skillId) ?? 0);
     setTicks((prev) => {
-      const set = new Set(prev[studentId] ?? []);
-      if (has) set.delete(skillId);
-      else set.add(skillId);
-      return { ...prev, [studentId]: set };
+      const map = new Map(prev[studentId] ?? []);
+      if (stage === 0) map.delete(skillId);
+      else map.set(skillId, stage);
+      return { ...prev, [studentId]: map };
     });
-    const request = has
-      ? supabase.from("skill_ticks").delete().eq("student_id", studentId).eq("skill_id", skillId)
-      : supabase.from("skill_ticks").upsert(
-          { student_id: studentId, skill_id: skillId, achieved_on: toDateKey(selectedDate) },
-          { onConflict: "student_id,skill_id" }
-        );
+    const request =
+      stage === 0
+        ? supabase.from("skill_ticks").delete().eq("student_id", studentId).eq("skill_id", skillId)
+        : supabase.from("skill_ticks").upsert(
+            { student_id: studentId, skill_id: skillId, stage, achieved_on: toDateKey(selectedDate) },
+            { onConflict: "student_id,skill_id" }
+          );
     request.then(({ error }) => {
-      if (error) console.error("Failed to save skill:", error);
+      if (!error) return;
+      // Database without the stage column yet: only "Done" can be saved.
+      if (stage === DONE) {
+        supabase
+          .from("skill_ticks")
+          .upsert(
+            { student_id: studentId, skill_id: skillId, achieved_on: toDateKey(selectedDate) },
+            { onConflict: "student_id,skill_id" }
+          )
+          .then(({ error: e2 }) => e2 && console.error("Failed to save skill:", e2));
+      } else console.error("Failed to save skill:", error);
     });
   };
 
@@ -640,10 +654,11 @@ export default function Home() {
                                   studentId={student.id}
                                   name={student.name}
                                   levelCode={levelOf(student)}
-                                  ticked={ticks[student.id] ?? new Set()}
+                                  stages={ticks[student.id] ?? new Map()}
                                   lessonsAtLevel={lessonsAtLevel(student.id)}
+                                  levelStartKnown={!!levels[student.id]?.startedOn}
                                   note={notes[student.id] ?? ""}
-                                  onToggleSkill={(skillId) => toggleSkill(student.id, skillId)}
+                                  onStepSkill={(skillId) => stepSkill(student.id, skillId)}
                                   onSaveNote={(note) => saveNote(student.id, note)}
                                   onMoveUp={(nextCode) => moveUp(student.id, nextCode)}
                                 />

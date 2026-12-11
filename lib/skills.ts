@@ -203,3 +203,14 @@ export const PACE_LABEL: Record<Pace, string> = {
   on_track: "On track",
   behind: "Needs more time",
 };
+
+// How far along a skill is. Most skills take several lessons, so the coach moves
+// each one through these steps (one tap each) instead of a plain done/not done.
+// 0 means not started. Stored in skill_ticks.stage.
+export const STAGES = ["Not started", "Introduced", "Practising", "Nearly there", "Done"] as const;
+export const DONE = 4;
+
+// The next step when the coach taps a skill: 0 → 1 → 2 → 3 → 4 → back to 0.
+export function nextStage(stage: number): number {
+  return stage >= DONE ? 0 : stage + 1;
+}
