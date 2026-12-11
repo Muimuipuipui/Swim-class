@@ -1,5 +1,6 @@
 "use client";
 
+import CoachNav from "./components/CoachNav";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { STUDENTS, Student } from "./data";
@@ -430,24 +431,10 @@ export default function Home() {
   return (
     <div className="stage">
       <div className="phone">
+        <CoachNav />
         <div className="phone-header">
           <div>
-            <div className="brand-kicker">Coach</div>
             <h2>Your classes</h2>
-          </div>
-          <div className="header-actions">
-            <a href="/admin/accounts" className="btn btn-outline btn-sm">
-              Accounts
-            </a>
-            <button
-              className="btn btn-outline btn-sm"
-              onClick={async () => {
-                await supabase.auth.signOut();
-                router.replace("/login");
-              }}
-            >
-              Log out
-            </button>
           </div>
         </div>
         <div className="phone-body">

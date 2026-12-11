@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { supabase } from "../../lib/supabase";
+import { OWNER_EMAIL } from "../../lib/auth";
+import CoachNav from "../components/CoachNav";
 
 const inputStyle = {
   width: "100%",
@@ -24,6 +27,7 @@ export default function AccountPage() {
     "idle"
   );
   const [message, setMessage] = useState("");
+  const [isCoach, setIsCoach] = useState(false);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -31,6 +35,7 @@ export default function AccountPage() {
         router.replace("/login");
         return;
       }
+      setIsCoach(data.user.email === OWNER_EMAIL);
       setAuthChecked(true);
     });
 
@@ -82,6 +87,12 @@ export default function AccountPage() {
   return (
     <div className="stage">
       <div className="phone">
+        {isCoach && <CoachNav />}
+        {!isCoach && (
+          <div className="phone-header">
+            <Link href="/parent" className="back-link">‹ Back to my swimmer</Link>
+          </div>
+        )}
         <div className="phone-header">
           <div>
             <h2>Change Password</h2>

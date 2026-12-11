@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
 import { OWNER_EMAIL } from "../../../lib/auth";
@@ -42,6 +43,9 @@ export default function ResetPasswordPage() {
   return (
     <div className="stage">
       <div className="phone">
+        <div className="phone-header">
+          <Link href="/login" className="back-link">‹ Back to log in</Link>
+        </div>
         <div className="phone-header">
           <div>
             <h2>Set a password</h2>
