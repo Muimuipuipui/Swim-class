@@ -14,6 +14,8 @@
   --sun-ink:#6B4700;       /* text on sun / sun-pale */
   --red:#B93B3B;
   --red-pale:#FBE7E5;
+  --go:#2EBE4F;            /* grew / moved up — grass green, distinct from teal */
+  --go-pale:#E6F9EA;
   --ink:#13343B;
   --slate:#3D6A70;         /* secondary text */
   --line:#D5E6E8;
@@ -253,14 +255,22 @@ input, textarea{font-size:16px;}
 .sr-only{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap;}
 .stage-meter{display:inline-flex; align-items:center; gap:8px; flex-shrink:0;}
 .stage-bars{display:inline-flex; gap:3px;}
-.stage-bars span{width:9px; height:14px; border-radius:4px; background:#D5E6E8;}
+.stage-bars span{width:9px; height:14px; border-radius:4px; background:#D5E6E8; box-sizing:border-box;}
 .stage-bars span.on{background:var(--teal);}
-.stage-meter.s4 .stage-bars span.on{background:var(--sun);}
+.stage-meter.s4:not(.delta-up):not(.delta-down) .stage-bars span.on{background:var(--sun);}
+/* Lesson change: dark grey = already had, light grey = not yet, green = grew, red = went back. */
+.stage-meter.delta-up .stage-bars span,
+.stage-meter.delta-down .stage-bars span{background:#E8EEF0;}
+.stage-meter.delta-up .stage-bars span.on,
+.stage-meter.delta-down .stage-bars span.on{background:#6B8186;}
+.stage-bars span.gain{background:var(--go);}
+.stage-bars span.lost{background:var(--red-pale); border:1.5px solid var(--red);}
 .stage-label{font-size:12.5px; font-weight:800; color:var(--teal-ink); white-space:nowrap; min-width:78px;}
 .stage-meter.s0 .stage-label{color:var(--slate);}
 .stage-pill{display:inline-flex; border-radius:99px; padding:4px 10px; background:var(--white);}
 .stage-pill .stage-label{min-width:0;}
-.stage-pill.fresh{background:var(--sun-pale);}
+.stage-pill.fresh{background:var(--go-pale);}
+.stage-pill.fresh .stage-label{color:#0F6B45;}
 .skill-btn{justify-content:space-between;}
 .skill-btn-label{flex:1;}
 .skill-btn.stage-4{border-color:var(--sun);}
@@ -321,9 +331,6 @@ input, textarea{font-size:16px;}
 /* ---------- coach: skill dates and lesson history ---------- */
 .skill-dates{display:block; font-size:12px; font-weight:700; color:var(--slate); margin-top:3px; line-height:1.35;}
 .skill-status{cursor:default;}
-.skill-change{display:block; font-size:12px; font-weight:800; margin-top:2px; line-height:1.3;}
-.skill-change.up{color:var(--teal-ink);}
-.skill-change.down{color:var(--red);}
 .stage-pill.down{background:var(--red-pale);}
 .lesson-skill{border:2px solid var(--line); background:var(--white); border-radius:16px; padding:10px 12px; display:flex; flex-direction:column; gap:6px;}
 .lesson-skill.up{border-color:var(--teal);}
