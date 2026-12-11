@@ -97,7 +97,8 @@ export default function LoginPage() {
       <div className="phone">
         <div className="phone-header">
           <div>
-            <h2>Login</h2>
+            <div className="brand-kicker">Swim Sparks</div>
+            <h2>{mode === "signin" ? "Log in" : "Set your password"}</h2>
             <div className="sub">
               {mode === "signin"
                 ? "Log in with your email and password"
@@ -123,6 +124,9 @@ export default function LoginPage() {
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && email && password) submit();
+                  }}
                   placeholder="••••••••"
                   style={inputStyle}
                 />

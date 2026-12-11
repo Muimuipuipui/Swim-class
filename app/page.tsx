@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { STUDENTS, Student } from "./data";
 import { supabase } from "../lib/supabase";
 import { OWNER_EMAIL } from "../lib/auth";
+import { levelName, toDateKey, longDate } from "../lib/display";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -23,6 +24,17 @@ type ClassGroup = {
   location: string;
   students: Student[];
 };
+
+// "5:45–6:45pm" -> minutes after midnight for 5:45pm, so classes list in time order.
+function startMinutes(time: string): number {
+  const [start, end = ""] = time.split(/[–-]/);
+  const match = /(\d{1,2}):(\d{2})\s*(am|pm)?/i.exec(start);
+  if (!match) return 0;
+  let hour = Number(match[1]) % 12;
+  const suffix = (match[3] ?? (/pm/i.test(end) ? "pm" : "am")).toLowerCase();
+  if (suffix === "pm") hour += 12;
+  return hour * 60 + Number(match[2]);
+}
 
 function classesForDay(dayName: string): ClassGroup[] {
   const groups = new Map<string, ClassGroup>();
@@ -47,7 +59,9 @@ function classesForDay(dayName: string): ClassGroup[] {
     }
   }
 
-  return Array.from(groups.values()).sort((a, b) => a.classNumber - b.classNumber);
+  return Array.from(groups.values()).sort(
+    (a, b) => startMinutes(a.time) - startMinutes(b.time)
+  );
 }
 
 type AttendanceStatus = "present" | "absent_no_show";
@@ -58,12 +72,10 @@ type AttendanceEntry = {
   credit?: CreditChoice;
 };
 
-function toDateKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
+// Days of the week that have at least one class, e.g. {"Saturday", "Sunday"}.
+const CLASS_DAYS = new Set(
+  STUDENTS.flatMap((s) => s.day.split("/").map((d) => d.trim()))
+);
 
 function addMonthsToDateKey(dateKey: string, months: number): string {
   const [y, m, d] = dateKey.split("-").map(Number);
@@ -104,9 +116,12 @@ export default function Home() {
     return () => subscription.subscription.unsubscribe();
   }, [router]);
 
-  const [year, setYear] = useState(2026);
-  const [month, setMonth] = useState(7); // August (0-indexed)
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+  const [year, setYear] = useState(() => new Date().getFullYear());
+  const [month, setMonth] = useState(() => new Date().getMonth());
+  const [selectedDate, setSelectedDate] = useState<Date | null>(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  });
   const [selectedClassKey, setSelectedClassKey] = useState<string | null>(null);
   const [attendance, setAttendance] = useState<Record<string, AttendanceEntry>>({});
   const [creditNotes, setCreditNotes] = useState<Record<string, string>>({});
@@ -294,9 +309,7 @@ export default function Home() {
       <div className="stage">
         <div className="phone">
           <div className="phone-body">
-            <div className="card">
-              <p>Loading…</p>
-            </div>
+            <p className="muted">Loading…</p>
           </div>
         </div>
       </div>
@@ -308,15 +321,12 @@ export default function Home() {
       <div className="phone">
         <div className="phone-header">
           <div>
-            <h2>Calendar</h2>
-            <div className="sub">Browse any month</div>
+            <div className="brand-kicker">Swim Sparks · Coach</div>
+            <h2>Classes</h2>
           </div>
-          <div style={{ marginLeft: "auto", display: "flex", gap: "6px" }}>
+          <div className="header-actions">
             <a href="/admin/accounts" className="btn btn-outline btn-sm">
-              Manage accounts
-            </a>
-            <a href="/account" className="btn btn-outline btn-sm">
-              Change password
+              Accounts
             </a>
             <button
               className="btn btn-outline btn-sm"
@@ -353,7 +363,12 @@ export default function Home() {
                   return <div className="cal-cell empty" key={i} />;
                 }
                 const date = new Date(year, month, day);
-                const isSaturday = date.getDay() === 6;
+                const hasClasses = CLASS_DAYS.has(DAY_NAMES[date.getDay()]);
+                const now = new Date();
+                const isToday =
+                  now.getFullYear() === year &&
+                  now.getMonth() === month &&
+                  now.getDate() === day;
                 const isSelected =
                   selectedDate !== null &&
                   selectedDate.getFullYear() === year &&
@@ -363,11 +378,13 @@ export default function Home() {
                 return (
                   <div
                     key={i}
-                    className={`cal-cell${isSelected ? " selected" : ""}`}
+                    className={`cal-cell${isToday ? " today" : ""}${
+                      isSelected ? " selected" : ""
+                    }`}
                     onClick={() => selectDate(date)}
                   >
                     <span>{day}</span>
-                    {isSaturday && <span className="dot" />}
+                    {hasClasses && <span className="dot" />}
                   </div>
                 );
               })}
@@ -375,31 +392,26 @@ export default function Home() {
           </div>
           {selectedDate && (
             <>
-              <div className="card">
-                <div className="kicker">Selected date</div>
-                <p>
-                  {selectedDate.toLocaleDateString(undefined, {
-                    weekday: "long",
-                    year: "numeric",
-                    month: "long",
-                    day: "numeric",
-                  })}
-                </p>
-              </div>
+              <div className="day-heading">{longDate(selectedDate)}</div>
               {(() => {
                 const dayName = DAY_NAMES[selectedDate.getDay()];
                 const classes = classesForDay(dayName);
                 if (classes.length === 0) {
                   return (
                     <div className="card">
-                      <p>No classes scheduled.</p>
+                      <p className="muted">No classes on this day.</p>
                     </div>
                   );
                 }
-                return classes.map((cls) => (
-                  <div key={cls.key}>
+                return classes.map((cls) => {
+                  const marked = cls.students.filter(
+                    (s) => attendance[s.id]?.status
+                  ).length;
+                  const isOpen = selectedClassKey === cls.key;
+                  return (
+                  <div key={cls.key} className="class-block">
                     <div
-                      className="class-card"
+                      className={`class-card${isOpen ? " open" : ""}`}
                       onClick={() =>
                         setSelectedClassKey((prev) =>
                           prev === cls.key ? null : cls.key
@@ -410,24 +422,41 @@ export default function Home() {
                         <div className="class-time">{cls.time}</div>
                         <div className="class-meta">
                           {cls.students.map((s) => s.name).join(", ")} ·{" "}
-                          {cls.level} · {cls.location}
+                          {levelName(cls.level)} · {cls.location}
                         </div>
                       </div>
-                    </div>
-                    {selectedClassKey === cls.key && (
-                      <div style={{ marginTop: "10px" }}>
-                        <div
-                          style={{ display: "flex", gap: "8px", marginBottom: "10px" }}
+                      <div className="class-right">
+                        <span
+                          className={`class-progress${
+                            marked === cls.students.length ? " done" : ""
+                          }`}
                         >
+                          {marked}/{cls.students.length}
+                        </span>
+                        <span className="chev" aria-hidden="true">
+                          ›
+                        </span>
+                      </div>
+                    </div>
+                    {isOpen && (
+                      <div>
+                        <div className="class-actions">
                           <button
                             className="btn btn-outline btn-sm"
                             onClick={() => markAllPresent(cls.students)}
                           >
-                            All Present
+                            Everyone present
                           </button>
                           <button
                             className="btn btn-outline btn-sm"
-                            onClick={() => cancelClass(cls.students)}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  "Cancel this class? Everyone gets a make-up credit."
+                                )
+                              )
+                                cancelClass(cls.students);
+                            }}
                           >
                             Cancel this class
                           </button>
@@ -451,9 +480,11 @@ export default function Home() {
                                     </span>
                                   )}
                                 </span>
-                                <span className="level">{student.level}</span>
+                                <span className="level">
+                                  {levelName(student.level)}
+                                </span>
                               </div>
-                              <div className="status-grid">
+                              <div className="status-grid two">
                                 <button
                                   className={`status-btn${
                                     entry?.status === "present"
@@ -476,7 +507,7 @@ export default function Home() {
                                 </button>
                               </div>
                               {entry?.status === "absent_no_show" && (
-                                <div className="status-grid">
+                                <div className="status-grid two">
                                   <button
                                     className={`status-btn${
                                       entry?.credit === "credit"
@@ -517,10 +548,14 @@ export default function Home() {
                       </div>
                     )}
                   </div>
-                ));
+                  );
+                });
               })()}
             </>
           )}
+          <div className="page-footer">
+            <a href="/account">Change password</a>
+          </div>
         </div>
       </div>
     </div>
