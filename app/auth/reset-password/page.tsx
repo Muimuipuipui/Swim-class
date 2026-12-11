@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
-import { OWNER_EMAIL } from "../../../lib/auth";
+import { isOwnerEmail } from "../../../lib/auth";
 
 const inputStyle = {
   width: "100%",
@@ -37,7 +37,7 @@ export default function ResetPasswordPage() {
       return;
     }
 
-    router.replace(data.user?.email === OWNER_EMAIL ? "/" : "/parent");
+    router.replace(isOwnerEmail(data.user?.email) ? "/" : "/parent");
   };
 
   return (

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
-import { OWNER_EMAIL } from "../../lib/auth";
+import { isOwnerEmail } from "../../lib/auth";
 import Brand from "../components/Brand";
 import SkillRow from "../components/SkillRow";
 import Section from "../components/Section";
@@ -90,7 +90,7 @@ export default function ParentPage() {
         router.replace("/login");
         return;
       }
-      setIsCoach(data.user.email === OWNER_EMAIL);
+      setIsCoach(isOwnerEmail(data.user.email));
       setUserEmail(data.user.email ?? null);
       setAuthChecked(true);
     });
@@ -101,7 +101,7 @@ export default function ParentPage() {
           router.replace("/login");
           return;
         }
-        setIsCoach(session.user.email === OWNER_EMAIL);
+        setIsCoach(isOwnerEmail(session.user.email));
         setUserEmail(session.user.email ?? null);
         setAuthChecked(true);
       }
@@ -114,18 +114,22 @@ export default function ParentPage() {
     if (!userEmail) return;
 
     const load = async (): Promise<{ data: StudentOption[] | null; error: unknown }> => {
-      const result = await supabase
+      // Case-insensitive, so a parent still sees their children if the stored email
+      // and the login email differ only by case. % and _ are escaped so they stay literal.
+      const ownChildren = <Q extends { ilike: (column: string, pattern: string) => Q }>(query: Q) =>
+        query.ilike("email", userEmail.replace(/[%_\\]/g, (ch) => `\\${ch}`));
+      const withLevel = supabase
         .from("students")
         .select("id, name, programme, day, time, level, location, level_started_on")
-        .match(isCoach ? {} : { email: userEmail })
         .order("name");
+      const result = await (isCoach ? withLevel : ownChildren(withLevel));
       if (!result.error) return result;
       // Database without level_started_on yet.
-      return await supabase
-          .from("students")
-          .select("id, name, programme, day, time, level, location")
-          .match(isCoach ? {} : { email: userEmail })
-          .order("name");
+      const basic = supabase
+        .from("students")
+        .select("id, name, programme, day, time, level, location")
+        .order("name");
+      return await (isCoach ? basic : ownChildren(basic));
     };
     load().then(({ data, error }) => {
         if (error) {
@@ -148,58 +152,77 @@ export default function ParentPage() {
   }, [userEmail, isCoach]);
 
   useEffect(() => {
-    students.forEach((student) => {
-      supabase
-        .from("attendance")
-        .select("date, status")
-        .eq("student_id", student.id)
-        .order("date", { ascending: false })
-        .then(({ data, error }) => {
-          if (error) {
-            console.error("Failed to load attendance history:", error);
-            return;
-          }
-          setStudentData((prev) => ({
-            ...prev,
-            [student.id]: { ...prev[student.id], attendance: data ?? [] },
-          }));
-        });
+    if (students.length === 0) return;
+    let cancelled = false;
+    const ids = students.map((student) => student.id);
 
-      const loadTicks = async (): Promise<TickRecord[]> => {
-        const withStage = await supabase
+    const load = async () => {
+      const [attendanceRes, notesRes, ticksWithStage] = await Promise.all([
+        supabase
+          .from("attendance")
+          .select("student_id, date, status")
+          .in("student_id", ids)
+          .order("date", { ascending: false }),
+        supabase
+          .from("lesson_notes")
+          .select("student_id, date, note")
+          .in("student_id", ids)
+          .order("date", { ascending: false }),
+        supabase
           .from("skill_ticks")
-          .select("skill_id, achieved_on, stage")
-          .eq("student_id", student.id);
-        if (!withStage.error) return withStage.data ?? [];
+          .select("student_id, skill_id, achieved_on, stage")
+          .in("student_id", ids),
+      ]);
+
+      let tickRows: Array<TickRecord & { student_id: string }> = [];
+      if (!ticksWithStage.error) {
+        tickRows = ticksWithStage.data ?? [];
+      } else {
         // Database without the stage column yet: every saved skill counts as done.
         const plain = await supabase
           .from("skill_ticks")
-          .select("skill_id, achieved_on")
-          .eq("student_id", student.id);
+          .select("student_id, skill_id, achieved_on")
+          .in("student_id", ids);
         if (plain.error) console.error("Failed to load skills:", plain.error);
-        return plain.data ?? [];
-      };
-      loadTicks().then((ticks) =>
-        setStudentData((prev) => ({
-          ...prev,
-          [student.id]: { ...prev[student.id], ticks },
-        }))
-      );
+        tickRows = plain.data ?? [];
+      }
 
-      supabase
-        .from("lesson_notes")
-        .select("date, note")
-        .eq("student_id", student.id)
-        .order("date", { ascending: false })
-        .then(({ data, error }) => {
-          if (error) console.error("Failed to load notes:", error);
-          setStudentData((prev) => ({
-            ...prev,
-            [student.id]: { ...prev[student.id], notes: data ?? [] },
-          }));
+      if (cancelled) return;
+      if (attendanceRes.error) console.error("Failed to load attendance history:", attendanceRes.error);
+      if (notesRes.error) console.error("Failed to load notes:", notesRes.error);
+
+      const next: Record<string, StudentData> = {};
+      for (const id of ids) {
+        next[id] = {
+          attendance: [],
+          ticks: [],
+          notes: [],
+        };
+      }
+      if (!attendanceRes.error) {
+        for (const row of attendanceRes.data ?? []) {
+          next[row.student_id]?.attendance?.push({ date: row.date, status: row.status });
+        }
+      }
+      if (!notesRes.error) {
+        for (const row of notesRes.data ?? []) {
+          next[row.student_id]?.notes?.push({ date: row.date, note: row.note });
+        }
+      }
+      for (const row of tickRows) {
+        next[row.student_id]?.ticks?.push({
+          skill_id: row.skill_id,
+          achieved_on: row.achieved_on,
+          stage: row.stage,
         });
+      }
+      setStudentData(next);
+    };
 
-    });
+    load();
+    return () => {
+      cancelled = true;
+    };
   }, [students]);
 
   const logOut = async () => {

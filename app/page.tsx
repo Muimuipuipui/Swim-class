@@ -1,12 +1,13 @@
 "use client";
 
 import CoachNav from "./components/CoachNav";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { STUDENTS, Student } from "./data";
 import { supabase } from "../lib/supabase";
-import { OWNER_EMAIL } from "../lib/auth";
-import { levelName, toDateKey, longDate } from "../lib/display";
+import { isOwnerEmail } from "../lib/auth";
+import { levelName, toDateKey, longDate, recentHistoryStart } from "../lib/display";
+import { LESSON_NOTE_MAX_LENGTH } from "../lib/notes";
+import { loadStudents, type Student } from "../lib/roster";
 import CoachSkills from "./components/CoachSkills";
 import { DONE, nextStage, type SkillEvent } from "../lib/skills";
 
@@ -20,7 +21,6 @@ const DAY_NAMES = [
 
 type ClassGroup = {
   key: string;
-  classNumber: number;
   time: string;
   level: string;
   location: string;
@@ -38,21 +38,20 @@ function startMinutes(time: string): number {
   return hour * 60 + Number(match[2]);
 }
 
-function classesForDay(dayName: string): ClassGroup[] {
+function classesForDay(dayName: string, students: Student[]): ClassGroup[] {
   const groups = new Map<string, ClassGroup>();
 
-  for (const student of STUDENTS) {
+  for (const student of students) {
     const scheduledDays = student.day.split("/").map((d) => d.trim());
     if (!scheduledDays.includes(dayName)) continue;
 
-    const key = `${student.programme}-${student.classNumber}`;
+    const key = `${student.programme}|${student.time}|${student.location}`;
     const existing = groups.get(key);
     if (existing) {
       existing.students.push(student);
     } else {
       groups.set(key, {
         key,
-        classNumber: student.classNumber,
         time: student.time,
         level: student.level,
         location: student.location,
@@ -71,11 +70,6 @@ type AttendanceStatus = "present" | "not_present";
 type AttendanceEntry = {
   status?: AttendanceStatus;
 };
-
-// Days of the week that have at least one class, e.g. {"Saturday", "Sunday"}.
-const CLASS_DAYS = new Set(
-  STUDENTS.flatMap((s) => s.day.split("/").map((d) => d.trim()))
-);
 
 function startOfDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -99,7 +93,7 @@ export default function Home() {
         router.replace("/login");
         return;
       }
-      if (data.user.email !== OWNER_EMAIL) {
+      if (!isOwnerEmail(data.user.email)) {
         router.replace("/login");
         return;
       }
@@ -112,7 +106,7 @@ export default function Home() {
           router.replace("/login");
           return;
         }
-        if (session.user.email !== OWNER_EMAIL) {
+        if (!isOwnerEmail(session.user.email)) {
           router.replace("/login");
           return;
         }
@@ -127,6 +121,16 @@ export default function Home() {
   const [selectedClassKey, setSelectedClassKey] = useState<string | null>(null);
   const [attendance, setAttendance] = useState<Record<string, AttendanceEntry>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [roster, setRoster] = useState<Student[]>([]);
+  const [rosterStatus, setRosterStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [rosterNonce, setRosterNonce] = useState(0);
+  const writeGen = useRef<Record<string, number>>({});
+  const nextGen = (key: string) => {
+    const gen = (writeGen.current[key] ?? 0) + 1;
+    writeGen.current[key] = gen;
+    return gen;
+  };
+  const isCurrent = (key: string, gen: number) => writeGen.current[key] === gen;
 
   // Skill tracking: current level per swimmer, ticked skills, lessons attended, notes.
   const [levels, setLevels] = useState<Record<string, { level: string; startedOn: string | null }>>({});
@@ -141,33 +145,32 @@ export default function Home() {
 
   useEffect(() => {
     if (!authChecked) return;
-    supabase
-      .from("students")
-      .select("id, email")
-      .then(({ data }) => {
-        const next: Record<string, string> = {};
-        for (const row of data ?? []) if (row.email) next[String(row.id)] = row.email;
-        setParentEmails(next);
-      });
-    supabase
-      .from("students")
-      .select("id, level, level_started_on")
-      .then(({ data, error }) => {
-        if (error) {
-          // Older database without level_started_on: fall back to level only.
-          supabase.from("students").select("id, level").then(({ data: basic }) => {
-            const next: Record<string, { level: string; startedOn: string | null }> = {};
-            for (const row of basic ?? []) next[String(row.id)] = { level: row.level, startedOn: null };
-            setLevels(next);
-          });
-          return;
-        }
-        const next: Record<string, { level: string; startedOn: string | null }> = {};
-        for (const row of data ?? []) {
-          next[String(row.id)] = { level: row.level, startedOn: row.level_started_on };
-        }
-        setLevels(next);
-      });
+    let cancelled = false;
+    loadStudents().then((result) => {
+      if (cancelled) return;
+      if ("error" in result) {
+        setRosterStatus("error");
+        return;
+      }
+      setRoster(result.students);
+      const emails: Record<string, string> = {};
+      const nextLevels: Record<string, { level: string; startedOn: string | null }> = {};
+      for (const student of result.students) {
+        if (student.email) emails[student.id] = student.email;
+        nextLevels[student.id] = { level: student.level, startedOn: student.levelStartedOn };
+      }
+      setParentEmails(emails);
+      setLevels(nextLevels);
+      setRosterStatus("ready");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authChecked, rosterNonce]);
+
+  useEffect(() => {
+    if (!authChecked) return;
+    const since = recentHistoryStart();
     type TickRow = { student_id: string; skill_id: string; stage?: number | null; achieved_on?: string };
     const loadTicks = async (): Promise<TickRow[]> => {
       const withStage = await supabase.from("skill_ticks").select("student_id, skill_id, stage, achieved_on");
@@ -188,6 +191,7 @@ export default function Home() {
       const { data, error } = await supabase
         .from("skill_history")
         .select("student_id, skill_id, on_date, stage")
+        .gte("on_date", since)
         .order("on_date");
       const events: Record<string, SkillEvent[]> = {};
       if (error) {
@@ -206,6 +210,7 @@ export default function Home() {
     supabase
       .from("lesson_notes")
       .select("student_id, date, note")
+      .gte("date", since)
       .then(({ data, error }) => {
         if (error) return;
         const next: Record<string, Record<string, string>> = {};
@@ -216,6 +221,7 @@ export default function Home() {
       .from("attendance")
       .select("student_id, date")
       .eq("status", "present")
+      .gte("date", since)
       .then(({ data, error }) => {
         if (error) {
           console.error("Failed to load lesson counts:", error);
@@ -256,71 +262,138 @@ export default function Home() {
   const stepSkill = (studentId: string, skillId: string) => {
     const stage = nextStage(ticks[studentId]?.get(skillId) ?? 0);
     const date = toDateKey(selectedDate);
+    const prevHistory = history[studentId] ?? [];
+    const prevTicks = ticks[studentId] ?? new Map();
+    const historyKey = `hist:${studentId}:${skillId}`;
+    const tickKey = `tick:${studentId}:${skillId}`;
+    const historyGen = nextGen(historyKey);
+    const tickGen = nextGen(tickKey);
+    const skillError = "That skill didn't save. Check your connection and try again.";
+    setSaveError(null);
     setHistory((prev) => {
       const list = (prev[studentId] ?? []).filter((e) => !(e.skillId === skillId && e.date === date));
       list.push({ skillId, date, stage });
       list.sort((a, b) => a.date.localeCompare(b.date));
       return { ...prev, [studentId]: list };
     });
-    supabase
-      .from("skill_history")
-      .upsert(
-        { student_id: studentId, skill_id: skillId, on_date: date, stage },
-        { onConflict: "student_id,skill_id,on_date" }
-      )
-      .then(({ error }) => error && console.error("Failed to save skill history:", error));
     setTicks((prev) => {
       const map = new Map(prev[studentId] ?? []);
       if (stage === 0) map.delete(skillId);
       else map.set(skillId, stage);
       return { ...prev, [studentId]: map };
     });
-    const request =
-      stage === 0
-        ? supabase.from("skill_ticks").delete().eq("student_id", studentId).eq("skill_id", skillId)
-        : supabase.from("skill_ticks").upsert(
-            { student_id: studentId, skill_id: skillId, stage, achieved_on: toDateKey(selectedDate) },
-            { onConflict: "student_id,skill_id" }
-          );
-    request.then(({ error }) => {
-      if (!error) return;
-      // Database without the stage column yet: only "Done" can be saved.
-      if (stage === DONE) {
-        supabase
+
+    void supabase
+      .from("skill_history")
+      .upsert(
+        { student_id: studentId, skill_id: skillId, on_date: date, stage },
+        { onConflict: "student_id,skill_id,on_date" }
+      )
+      .select("student_id")
+      .then(({ data, error }) => {
+        if (!isCurrent(historyKey, historyGen)) return;
+        if (error || !data?.length) {
+          console.error("Failed to save skill history:", error);
+          setHistory((prev) => ({ ...prev, [studentId]: prevHistory }));
+          setSaveError(skillError);
+        }
+      });
+
+    const saveTicks = (withStage: boolean) => {
+      if (stage === 0) {
+        return supabase
+          .from("skill_ticks")
+          .delete()
+          .eq("student_id", studentId)
+          .eq("skill_id", skillId)
+          .select("student_id");
+      }
+      if (!withStage) {
+        return supabase
           .from("skill_ticks")
           .upsert(
-            { student_id: studentId, skill_id: skillId, achieved_on: toDateKey(selectedDate) },
+            { student_id: studentId, skill_id: skillId, achieved_on: date },
             { onConflict: "student_id,skill_id" }
           )
-          .then(({ error: e2 }) => e2 && console.error("Failed to save skill:", e2));
-      } else console.error("Failed to save skill:", error);
+          .select("student_id");
+      }
+      return supabase
+        .from("skill_ticks")
+        .upsert(
+          { student_id: studentId, skill_id: skillId, stage, achieved_on: date },
+          { onConflict: "student_id,skill_id" }
+        )
+        .select("student_id");
+    };
+
+    void saveTicks(true).then(async ({ data, error }) => {
+      let saved = { data, error };
+      // Database without the stage column yet: only "Done" can be saved.
+      if (error && stage === DONE) saved = await saveTicks(false);
+      if (!isCurrent(tickKey, tickGen)) return;
+      if (saved.error || !saved.data?.length) {
+        console.error("Failed to save skill:", saved.error);
+        setTicks((prev) => ({ ...prev, [studentId]: prevTicks }));
+        setSaveError(skillError);
+      }
     });
   };
 
   const saveNote = (studentId: string, note: string) => {
-    setNotes((prev) => ({ ...prev, [studentId]: note }));
+    if (note.length > LESSON_NOTE_MAX_LENGTH) {
+      setSaveError(`Notes can be at most ${LESSON_NOTE_MAX_LENGTH} characters.`);
+      return;
+    }
+    const prevNote = notes[studentId] ?? "";
+    const prevDayNotes = allNotes[studentId] ?? {};
     const day = toDateKey(selectedDate);
+    const key = `note:${studentId}:${day}`;
+    const gen = nextGen(key);
+    setSaveError(null);
+    setNotes((prev) => ({ ...prev, [studentId]: note }));
     setAllNotes((prev) => ({ ...prev, [studentId]: { ...(prev[studentId] ?? {}), [day]: note } }));
-    supabase
+    void supabase
       .from("lesson_notes")
       .upsert(
-        { student_id: studentId, date: toDateKey(selectedDate), note },
+        { student_id: studentId, date: day, note },
         { onConflict: "student_id,date" }
       )
-      .then(({ error }) => {
-        if (error) console.error("Failed to save note:", error);
+      .select("student_id")
+      .then(({ data, error }) => {
+        if (!isCurrent(key, gen)) return;
+        if (error || !data?.length) {
+          console.error("Failed to save note:", error);
+          setNotes((prev) => ({ ...prev, [studentId]: prevNote }));
+          setAllNotes((prev) => ({ ...prev, [studentId]: prevDayNotes }));
+          setSaveError("The note didn't save. Check your connection and try again.");
+        }
       });
   };
 
   const moveUp = (studentId: string, nextCode: string) => {
+    const prev = levels[studentId];
     const startedOn = toDateKey(selectedDate);
-    setLevels((prev) => ({ ...prev, [studentId]: { level: nextCode, startedOn } }));
-    supabase
+    const key = `level:${studentId}`;
+    const gen = nextGen(key);
+    setSaveError(null);
+    setLevels((current) => ({ ...current, [studentId]: { level: nextCode, startedOn } }));
+    void supabase
       .from("students")
       .update({ level: nextCode, level_started_on: startedOn })
       .eq("id", studentId)
-      .then(({ error }) => {
-        if (error) console.error("Failed to move up:", error);
+      .select("id")
+      .then(({ data, error }) => {
+        if (!isCurrent(key, gen)) return;
+        if (error || !data?.length) {
+          console.error("Failed to move up:", error);
+          setLevels((current) => {
+            const next = { ...current };
+            if (prev) next[studentId] = prev;
+            else delete next[studentId];
+            return next;
+          });
+          setSaveError("The level change didn't save. Check your connection and try again.");
+        }
       });
   };
 
@@ -330,7 +403,7 @@ export default function Home() {
   };
 
   useEffect(() => {
-    if (!selectedDate) return;
+    if (!authChecked || !selectedDate) return;
     const dateKey = toDateKey(selectedDate);
 
     supabase
@@ -348,7 +421,7 @@ export default function Home() {
         }
         setAttendance(next);
       });
-  }, [selectedDate]);
+  }, [authChecked, selectedDate]);
 
   const writeAttendance = (
     studentId: string,
@@ -362,8 +435,9 @@ export default function Home() {
         { student_id: studentId, date: dateKey, status, gave_credit: false },
         { onConflict: "student_id,date" }
       )
-      .then(({ error }) => {
-        if (!error) return;
+      .select("student_id")
+      .then(({ data, error }) => {
+        if (!error && data?.length) return;
         console.error("Failed to save attendance:", error);
         setSaveError("Attendance didn't save. Check your connection and try again.");
       });
@@ -380,8 +454,9 @@ export default function Home() {
       .from("attendance")
       .delete()
       .match({ student_id: studentId, date: toDateKey(selectedDate) })
-      .then(({ error }) => {
-        if (!error) return;
+      .select("student_id")
+      .then(({ data, error }) => {
+        if (!error && data?.length) return;
         console.error("Failed to clear attendance:", error);
         setSaveError("Attendance didn't save. Check your connection and try again.");
       });
@@ -423,6 +498,17 @@ export default function Home() {
       writeAttendance(student.id, "not_present");
     }
   };
+
+  const classDays = useMemo(() => {
+    const days = new Set<string>();
+    for (const student of roster) {
+      for (const day of student.day.split("/")) {
+        const name = day.trim();
+        if (name) days.add(name);
+      }
+    }
+    return days;
+  }, [roster]);
 
   const today = startOfDay(new Date());
   // Weeks run Monday to Sunday (getDay: Sunday = 0, Monday = 1).
@@ -490,7 +576,7 @@ export default function Home() {
           )}
           <div className="week-strip">
             {weekDays.map((date) => {
-              const hasClasses = CLASS_DAYS.has(DAY_NAMES[date.getDay()]);
+              const hasClasses = classDays.has(DAY_NAMES[date.getDay()]);
               return (
                 <button
                   key={toDateKey(date)}
@@ -510,9 +596,31 @@ export default function Home() {
           {(
             <>
               <div className="day-heading">{longDate(selectedDate)}</div>
-              {(() => {
+              {rosterStatus === "loading" ? (
+                <div className="card">
+                  <p className="muted">Loading swimmers…</p>
+                </div>
+              ) : rosterStatus === "error" ? (
+                <div className="card">
+                  <p className="muted">Couldn&apos;t load swimmers. Check your connection and try again.</p>
+                  <button
+                    className="btn btn-outline btn-sm"
+                    style={{ marginTop: 12 }}
+                    onClick={() => {
+                      setRosterStatus("loading");
+                      setRosterNonce((n) => n + 1);
+                    }}
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : roster.length === 0 ? (
+                <div className="card">
+                  <p className="muted">No swimmers on the roster yet.</p>
+                </div>
+              ) : (() => {
                 const dayName = DAY_NAMES[selectedDate.getDay()];
-                const classes = classesForDay(dayName);
+                const classes = classesForDay(dayName, roster);
                 if (classes.length === 0) {
                   return (
                     <div className="card">

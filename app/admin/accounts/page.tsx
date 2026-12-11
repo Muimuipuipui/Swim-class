@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import CoachNav from "../../components/CoachNav";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
-import { OWNER_EMAIL } from "../../../lib/auth";
+import { isOwnerEmail } from "../../../lib/auth";
 
 type KidRef = { id: string; name: string };
 type Kid = KidRef & { email: string | null };
@@ -168,18 +168,20 @@ function AccountCard({
         >
           Email a reset link
         </button>
-        <button
-          className="btn btn-sm acct-ghost"
-          disabled={busy}
-          onClick={() =>
-            act("Making a new password", async () => {
-              const r = await api("POST", { action: "set_password", userId: a.id });
-              return { tone: "ok", text: "New password set. The old one no longer works.", password: r.password, email: a.email };
-            })
-          }
-        >
-          Make a new password
-        </button>
+        {!a.isCoach && (
+          <button
+            className="btn btn-sm acct-ghost"
+            disabled={busy}
+            onClick={() =>
+              act("Making a new password", async () => {
+                const r = await api("POST", { action: "set_password", userId: a.id });
+                return { tone: "ok", text: "New password set. The old one no longer works.", password: r.password, email: a.email };
+              })
+            }
+          >
+            Make a new password
+          </button>
+        )}
       </div>
       {notice && <PasswordNotice n={notice} onClose={() => setNotice(null)} />}
     </div>
@@ -200,7 +202,7 @@ export default function AdminAccountsPage() {
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
-      if (!data.user || data.user.email !== OWNER_EMAIL) router.replace("/login");
+      if (!data.user || !isOwnerEmail(data.user.email)) router.replace("/login");
       else setReady(true);
     });
   }, [router]);

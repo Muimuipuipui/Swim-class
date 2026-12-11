@@ -5,6 +5,7 @@ import VoiceButton from "./VoiceButton";
 import { BUSINESS_NAME } from "../../lib/brand";
 import { levelName, fromDateKey, shortDate } from "../../lib/display";
 import { DONE, STAGES, stepTimeline, type SkillEvent, groupByPart, levelFor, nextLevel, nextStage, paceFor, PACE_LABEL, stageSummary } from "../../lib/skills";
+import { LESSON_NOTE_MAX_LENGTH } from "../../lib/notes";
 import StageMeter from "./StageMeter";
 import Fold from "./Fold";
 
@@ -172,14 +173,16 @@ export default function CoachSkills({
             id={`note-${studentId}`}
             aria-label="Note for parents"
             className="note-box"
+            maxLength={LESSON_NOTE_MAX_LENGTH}
             placeholder={`Note for parents: how did ${name} do today?`}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => setDraft(e.target.value.slice(0, LESSON_NOTE_MAX_LENGTH))}
             onBlur={() => draft.trim() !== note && onSaveNote(draft.trim())}
           />
           <VoiceButton
             onText={(text) => {
-              const next = draft.trim() ? `${draft.trim()} ${text}` : text;
+              const joined = draft.trim() ? `${draft.trim()} ${text}` : text;
+              const next = joined.slice(0, LESSON_NOTE_MAX_LENGTH);
               setDraft(next);
               onSaveNote(next.trim());
             }}

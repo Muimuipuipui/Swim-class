@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "../../lib/supabase";
-import { OWNER_EMAIL } from "../../lib/auth";
+import { isOwnerEmail } from "../../lib/auth";
 import CoachNav from "../components/CoachNav";
 
 const inputStyle = {
@@ -35,7 +35,7 @@ export default function AccountPage() {
         router.replace("/login");
         return;
       }
-      setIsCoach(data.user.email === OWNER_EMAIL);
+      setIsCoach(isOwnerEmail(data.user.email));
       setAuthChecked(true);
     });
 
