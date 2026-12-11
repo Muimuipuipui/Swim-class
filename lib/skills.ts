@@ -245,3 +245,20 @@ export function stageSummary(skills: Skill[], stageOf: (id: string) => number): 
     .filter(Boolean)
     .join(" · ");
 }
+
+// One saved step for one skill on one lesson day (stage 0 = cleared).
+export type SkillEvent = { skillId: string; date: string; stage: number };
+
+// When each step was reached for one skill, oldest first, e.g.
+// [{stage:1, date:"2026-11-28"}, {stage:2, date:"2026-12-05"}].
+// If a skill was moved back, steps above the new one are dropped.
+export function stepTimeline(events: SkillEvent[], skillId: string): { stage: number; date: string }[] {
+  const reached = new Map<number, string>();
+  for (const e of events
+    .filter((x) => x.skillId === skillId)
+    .sort((a, b) => a.date.localeCompare(b.date))) {
+    for (const s of [...reached.keys()]) if (s > e.stage) reached.delete(s);
+    if (e.stage > 0 && !reached.has(e.stage)) reached.set(e.stage, e.date);
+  }
+  return [...reached.entries()].sort((a, b) => a[0] - b[0]).map(([stage, date]) => ({ stage, date }));
+}

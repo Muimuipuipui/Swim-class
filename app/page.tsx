@@ -8,7 +8,7 @@ import { supabase } from "../lib/supabase";
 import { OWNER_EMAIL } from "../lib/auth";
 import { levelName, toDateKey, longDate } from "../lib/display";
 import CoachSkills from "./components/CoachSkills";
-import { DONE, nextStage } from "../lib/skills";
+import { DONE, nextStage, type SkillEvent } from "../lib/skills";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -66,12 +66,10 @@ function classesForDay(dayName: string): ClassGroup[] {
   );
 }
 
-type AttendanceStatus = "present" | "absent_no_show";
-type CreditChoice = "credit" | "no_credit";
+type AttendanceStatus = "present" | "not_present";
 
 type AttendanceEntry = {
   status?: AttendanceStatus;
-  credit?: CreditChoice;
 };
 
 // Days of the week that have at least one class, e.g. {"Saturday", "Sunday"}.
@@ -89,11 +87,6 @@ function addDays(date: Date, days: number): Date {
 
 function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-}
-
-function addMonthsToDateKey(dateKey: string, months: number): string {
-  const [y, m, d] = dateKey.split("-").map(Number);
-  return toDateKey(new Date(y, m - 1 + months, d));
 }
 
 export default function Home() {
@@ -133,13 +126,16 @@ export default function Home() {
   const [selectedDate, setSelectedDate] = useState<Date>(() => startOfDay(new Date()));
   const [selectedClassKey, setSelectedClassKey] = useState<string | null>(null);
   const [attendance, setAttendance] = useState<Record<string, AttendanceEntry>>({});
-  const [creditNotes, setCreditNotes] = useState<Record<string, string>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Skill tracking: current level per swimmer, ticked skills, lessons attended, notes.
   const [levels, setLevels] = useState<Record<string, { level: string; startedOn: string | null }>>({});
   const [ticks, setTicks] = useState<Record<string, Map<string, number>>>({});
   const [presentDates, setPresentDates] = useState<Record<string, string[]>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+  // Dated record of every skill step (one entry per skill per lesson day), and every note.
+  const [history, setHistory] = useState<Record<string, SkillEvent[]>>({});
+  const [allNotes, setAllNotes] = useState<Record<string, Record<string, string>>>({});
 
   useEffect(() => {
     if (!authChecked) return;
@@ -162,8 +158,9 @@ export default function Home() {
         }
         setLevels(next);
       });
-    const loadTicks = async (): Promise<{ student_id: string; skill_id: string; stage?: number | null }[]> => {
-      const withStage = await supabase.from("skill_ticks").select("student_id, skill_id, stage");
+    type TickRow = { student_id: string; skill_id: string; stage?: number | null; achieved_on?: string };
+    const loadTicks = async (): Promise<TickRow[]> => {
+      const withStage = await supabase.from("skill_ticks").select("student_id, skill_id, stage, achieved_on");
       if (!withStage.error) return withStage.data ?? [];
       // Database without the stage column yet: every saved skill counts as done.
       const plain = await supabase.from("skill_ticks").select("student_id, skill_id");
@@ -176,7 +173,35 @@ export default function Home() {
         (next[row.student_id] ??= new Map()).set(row.skill_id, row.stage ?? DONE);
       }
       setTicks(next);
+      return rows;
+    }).then(async (rows) => {
+      const { data, error } = await supabase
+        .from("skill_history")
+        .select("student_id, skill_id, on_date, stage")
+        .order("on_date");
+      const events: Record<string, SkillEvent[]> = {};
+      if (error) {
+        // No history table yet: each skill's latest step and its date is all we know.
+        for (const r of rows) {
+          if (!r.achieved_on) continue;
+          (events[r.student_id] ??= []).push({ skillId: r.skill_id, date: r.achieved_on, stage: r.stage ?? DONE });
+        }
+      } else {
+        for (const r of data ?? []) {
+          (events[r.student_id] ??= []).push({ skillId: r.skill_id, date: r.on_date, stage: r.stage });
+        }
+      }
+      setHistory(events);
     });
+    supabase
+      .from("lesson_notes")
+      .select("student_id, date, note")
+      .then(({ data, error }) => {
+        if (error) return;
+        const next: Record<string, Record<string, string>> = {};
+        for (const r of data ?? []) if (r.note) (next[r.student_id] ??= {})[r.date] = r.note;
+        setAllNotes(next);
+      });
     supabase
       .from("attendance")
       .select("student_id, date")
@@ -220,6 +245,20 @@ export default function Home() {
   // One tap moves a skill one step: With help → On own → 3 in a row → Test standard → (clear).
   const stepSkill = (studentId: string, skillId: string) => {
     const stage = nextStage(ticks[studentId]?.get(skillId) ?? 0);
+    const date = toDateKey(selectedDate);
+    setHistory((prev) => {
+      const list = (prev[studentId] ?? []).filter((e) => !(e.skillId === skillId && e.date === date));
+      list.push({ skillId, date, stage });
+      list.sort((a, b) => a.date.localeCompare(b.date));
+      return { ...prev, [studentId]: list };
+    });
+    supabase
+      .from("skill_history")
+      .upsert(
+        { student_id: studentId, skill_id: skillId, on_date: date, stage },
+        { onConflict: "student_id,skill_id,on_date" }
+      )
+      .then(({ error }) => error && console.error("Failed to save skill history:", error));
     setTicks((prev) => {
       const map = new Map(prev[studentId] ?? []);
       if (stage === 0) map.delete(skillId);
@@ -250,6 +289,8 @@ export default function Home() {
 
   const saveNote = (studentId: string, note: string) => {
     setNotes((prev) => ({ ...prev, [studentId]: note }));
+    const day = toDateKey(selectedDate);
+    setAllNotes((prev) => ({ ...prev, [studentId]: { ...(prev[studentId] ?? {}), [day]: note } }));
     supabase
       .from("lesson_notes")
       .upsert(
@@ -276,7 +317,6 @@ export default function Home() {
   const selectDate = (date: Date) => {
     setSelectedDate(date);
     setSelectedClassKey(null);
-    setCreditNotes({});
   };
 
   useEffect(() => {
@@ -285,7 +325,7 @@ export default function Home() {
 
     supabase
       .from("attendance")
-      .select("student_id, status, gave_credit")
+      .select("student_id, status")
       .eq("date", dateKey)
       .then(({ data, error }) => {
         if (error) {
@@ -294,15 +334,7 @@ export default function Home() {
         }
         const next: Record<string, AttendanceEntry> = {};
         for (const row of data ?? []) {
-          next[row.student_id] = {
-            status: row.status as AttendanceStatus,
-            credit:
-              row.status === "absent_no_show"
-                ? row.gave_credit
-                  ? "credit"
-                  : "no_credit"
-                : undefined,
-          };
+          next[row.student_id] = { status: row.status as AttendanceStatus };
         }
         setAttendance(next);
       });
@@ -310,96 +342,34 @@ export default function Home() {
 
   const writeAttendance = (
     studentId: string,
-    status: AttendanceStatus,
-    gaveCredit: boolean
+    status: AttendanceStatus
   ) => {
     if (!selectedDate) return;
     const dateKey = toDateKey(selectedDate);
     supabase
       .from("attendance")
       .upsert(
-        { student_id: studentId, date: dateKey, status, gave_credit: gaveCredit },
+        { student_id: studentId, date: dateKey, status, gave_credit: false },
         { onConflict: "student_id,date" }
       )
       .then(({ error }) => {
-        if (error) console.error("Failed to save attendance:", error);
+        if (!error) return;
+        console.error("Failed to save attendance:", error);
+        setSaveError("Attendance didn't save. Check your connection and try again.");
       });
   };
 
   const markPresent = (studentId: string) => {
     setAttendance((prev) => ({ ...prev, [studentId]: { status: "present" } }));
-    writeAttendance(studentId, "present", false);
+    writeAttendance(studentId, "present");
   };
 
   const markNotPresent = (studentId: string) => {
     setAttendance((prev) => ({
       ...prev,
-      [studentId]: { status: "absent_no_show" },
+      [studentId]: { status: "not_present" },
     }));
-    writeAttendance(studentId, "absent_no_show", false);
-  };
-
-  const issueCreditIfEligible = async (studentId: string) => {
-    if (!selectedDate) return;
-    const issuedDate = toDateKey(selectedDate);
-    const monthPrefix = issuedDate.slice(0, 7); // "YYYY-MM"
-
-    const { data, error } = await supabase
-      .from("credits")
-      .select("issued_date")
-      .eq("student_id", studentId);
-
-    if (error) {
-      console.error("Failed to check existing credits:", error);
-      return;
-    }
-
-    const alreadyIssuedThisMonth = (data ?? []).some((row) =>
-      row.issued_date.startsWith(monthPrefix)
-    );
-
-    if (alreadyIssuedThisMonth) {
-      setCreditNotes((prev) => ({
-        ...prev,
-        [studentId]: "Already has a make-up credit issued this month — no new credit added.",
-      }));
-      return;
-    }
-
-    const { error: insertError } = await supabase.from("credits").insert({
-      student_id: studentId,
-      issued_date: issuedDate,
-      expires_date: addMonthsToDateKey(issuedDate, 2),
-      status: "available",
-    });
-
-    if (insertError) {
-      console.error("Failed to issue credit:", insertError);
-      return;
-    }
-
-    setCreditNotes((prev) => {
-      const next = { ...prev };
-      delete next[studentId];
-      return next;
-    });
-  };
-
-  const setCredit = (studentId: string, credit: CreditChoice) => {
-    setAttendance((prev) => ({
-      ...prev,
-      [studentId]: { ...prev[studentId], credit },
-    }));
-    writeAttendance(studentId, "absent_no_show", credit === "credit");
-    if (credit === "credit") {
-      issueCreditIfEligible(studentId);
-    } else {
-      setCreditNotes((prev) => {
-        const next = { ...prev };
-        delete next[studentId];
-        return next;
-      });
-    }
+    writeAttendance(studentId, "not_present");
   };
 
   const markAllPresent = (students: Student[]) => {
@@ -408,20 +378,19 @@ export default function Home() {
       for (const student of students) next[student.id] = { status: "present" };
       return next;
     });
-    for (const student of students) writeAttendance(student.id, "present", false);
+    for (const student of students) writeAttendance(student.id, "present");
   };
 
   const cancelClass = (students: Student[]) => {
     setAttendance((prev) => {
       const next = { ...prev };
       for (const student of students) {
-        next[student.id] = { status: "absent_no_show", credit: "credit" };
+        next[student.id] = { status: "not_present" };
       }
       return next;
     });
     for (const student of students) {
-      writeAttendance(student.id, "absent_no_show", true);
-      issueCreditIfEligible(student.id);
+      writeAttendance(student.id, "not_present");
     }
   };
 
@@ -484,6 +453,11 @@ export default function Home() {
               </button>
             </div>
           </div>
+          {saveError && (
+            <div className="acct-notice error" role="alert" onClick={() => setSaveError(null)}>
+              {saveError}
+            </div>
+          )}
           <div className="week-strip">
             {weekDays.map((date) => {
               const hasClasses = CLASS_DAYS.has(DAY_NAMES[date.getDay()]);
@@ -567,7 +541,7 @@ export default function Home() {
                             onClick={() => {
                               if (
                                 window.confirm(
-                                  "Cancel this class? Everyone gets a make-up credit."
+                                  "Cancel this class? Everyone is marked away."
                                 )
                               )
                                 cancelClass(cls.students);
@@ -589,11 +563,6 @@ export default function Home() {
                                   }}
                                 >
                                   <span className="name">{student.name}</span>
-                                  {student.makeup && (
-                                    <span className="pill pill-slate">
-                                      Make-up
-                                    </span>
-                                  )}
                                 </span>
                                 <span className="level">
                                   {levelName(levelOf(student))}
@@ -612,8 +581,8 @@ export default function Home() {
                                 </button>
                                 <button
                                   className={`status-btn${
-                                    entry?.status === "absent_no_show"
-                                      ? " on-absent_no_show"
+                                    entry?.status === "not_present"
+                                      ? " on-not_present"
                                       : ""
                                   }`}
                                   onClick={() => markNotPresent(student.id)}
@@ -621,43 +590,7 @@ export default function Home() {
                                   Away
                                 </button>
                               </div>
-                              {entry?.status === "absent_no_show" && (
-                                <div className="status-grid two">
-                                  <button
-                                    className={`status-btn${
-                                      entry?.credit === "credit"
-                                        ? " on-makeup"
-                                        : ""
-                                    }`}
-                                    onClick={() =>
-                                      setCredit(student.id, "credit")
-                                    }
-                                  >
-                                    Give make-up credit
-                                  </button>
-                                  <button
-                                    className={`status-btn${
-                                      entry?.credit === "no_credit"
-                                        ? " on-cancelled_instructor"
-                                        : ""
-                                    }`}
-                                    onClick={() =>
-                                      setCredit(student.id, "no_credit")
-                                    }
-                                  >
-                                    No credit
-                                  </button>
-                                </div>
-                              )}
-                              {creditNotes[student.id] && (
-                                <div
-                                  className="class-meta"
-                                  style={{ marginTop: "6px" }}
-                                >
-                                  {creditNotes[student.id]}
-                                </div>
-                              )}
-                              {entry?.status !== "absent_no_show" && (
+                              {entry?.status !== "not_present" && (
                                 <CoachSkills
                                   studentId={student.id}
                                   name={student.name}
@@ -666,6 +599,9 @@ export default function Home() {
                                   lessonsAtLevel={lessonsAtLevel(student.id)}
                                   levelStartKnown={!!levels[student.id]?.startedOn}
                                   note={notes[student.id] ?? ""}
+                                  history={history[student.id] ?? []}
+                                  lessonDates={presentDates[student.id] ?? []}
+                                  lessonNotes={allNotes[student.id] ?? {}}
                                   onStepSkill={(skillId) => stepSkill(student.id, skillId)}
                                   onSaveNote={(note) => saveNote(student.id, note)}
                                   onMoveUp={(nextCode) => moveUp(student.id, nextCode)}

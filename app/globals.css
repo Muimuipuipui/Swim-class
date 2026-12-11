@@ -146,8 +146,7 @@ input, textarea{font-size:16px;}
 .status-grid.two{grid-template-columns:1fr 1fr;}
 .status-btn{border:2px solid var(--line); background:var(--white); border-radius:16px; padding:10px 6px; font-size:15px; font-weight:800; color:var(--slate); cursor:pointer; min-height:52px;}
 .status-btn.on-present{background:var(--teal); border-color:var(--teal); color:#fff;}
-.status-btn.on-absent_no_show{background:var(--red-pale); border-color:var(--red); color:var(--red);}
-.status-btn.on-makeup{background:var(--sun); border-color:var(--sun); color:var(--ink);}
+.status-btn.on-not_present{background:var(--red-pale); border-color:var(--red); color:var(--red);}
 .status-btn.on-cancelled_instructor{background:#EEF1F2; border-color:#9FB0B3; color:#4F5F63;}
 
 /* ---------- phones use the full screen ---------- */
@@ -292,3 +291,41 @@ input, textarea{font-size:16px;}
 .group-fold-body > .skill-btn + .skill-btn{margin-top:8px;}
 .group-fold .group-fold{margin-left:8px;}
 .group-fold .group-fold .group-fold-title{font-size:12px; letter-spacing:.04em; text-transform:uppercase; color:var(--teal);}
+
+/* ---------- coach: attendance grid ---------- */
+.coach-tabs{overflow-x:auto; scrollbar-width:none;}
+.coach-tabs::-webkit-scrollbar{display:none;}
+.coach-tab{flex:1 0 auto; padding:10px 6px;}
+.att-card{padding:10px 8px; overflow-x:auto; margin-top:12px;}
+.att-grid{border-collapse:separate; border-spacing:3px 6px; width:100%;}
+.att-grid th{font-weight:800; color:var(--slate); text-align:center; vertical-align:bottom; padding:0 1px;}
+.att-grid thead th > span{display:block; line-height:1.15;}
+.att-dow, .att-mon{font-size:11px;}
+.att-date{font-size:16px; color:var(--ink); font-family:var(--font-display);}
+.att-grid thead th.now .att-date{color:var(--teal-dark);}
+.att-grid thead th.now{box-shadow:inset 0 -3px 0 var(--sun); border-radius:4px;}
+.att-name-col{text-align:left !important; vertical-align:middle !important; min-width:74px; padding-right:4px !important;}
+.att-name{display:block; color:var(--ink); font-size:15px; font-family:var(--font-display);}
+.att-meta{display:block; font-size:11px; font-weight:700; color:var(--slate); white-space:nowrap;}
+.att-grid td{text-align:center; vertical-align:middle; padding:0;}
+.att-cell{display:flex; flex-direction:column; gap:4px; align-items:center;}
+.att-btn{width:40px; height:40px; border-radius:12px; border:2px dashed var(--line); background:var(--white); font:inherit; font-weight:900; font-size:17px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; font-style:normal; color:var(--slate);}
+.att-btn.future{border-style:dotted; opacity:.7;}
+.att-btn.here{background:var(--teal); border:2px solid var(--teal); color:#fff; opacity:1;}
+.att-btn.away{background:var(--red-pale); border:2px solid var(--red); color:var(--red); opacity:1;}
+.att-legend{display:flex; gap:14px; justify-content:center; flex-wrap:wrap; margin-top:12px; font-size:13px; font-weight:700; color:var(--slate);}
+.att-legend span{display:inline-flex; align-items:center; gap:6px;}
+.att-legend .att-btn{width:22px; height:22px; border-radius:7px; font-size:11px; cursor:default;}
+@media (max-width:400px){ .att-btn{width:36px; height:36px;} }
+
+/* ---------- coach: skill dates and lesson history ---------- */
+.skill-dates{display:block; font-size:12px; font-weight:700; color:var(--slate); margin-top:3px; line-height:1.35;}
+.hist-lesson{border-top:1px solid var(--line);}
+.hist-lesson:first-child{border-top:0;}
+.hist-head{width:100%; display:flex; align-items:center; gap:8px; background:none; border:0; font:inherit; font-weight:800; color:var(--ink); padding:12px 2px; min-height:48px; cursor:pointer; text-align:left;}
+.hist-head > span:first-child{flex:1;}
+.hist-head .chev{color:var(--teal-dark);}
+.hist-body{padding:0 2px 12px;}
+.hist-line{display:flex; justify-content:space-between; gap:10px; font-size:14px; font-weight:700; color:var(--ink); padding:5px 0;}
+.hist-step{color:var(--teal-ink); white-space:nowrap;}
+.hist-note{font-size:14px; color:var(--slate); font-weight:600; margin-top:6px;}

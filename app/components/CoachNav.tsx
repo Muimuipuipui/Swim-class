@@ -7,9 +7,10 @@ import { supabase } from "../../lib/supabase";
 
 const TABS = [
   { href: "/", label: "Classes" },
+  { href: "/attendance", label: "Attendance" },
   { href: "/admin/accounts", label: "Accounts" },
-  { href: "/parent", label: "Parent view" },
-  { href: "/account", label: "My password" },
+  { href: "/parent", label: "Parents" },
+  { href: "/account", label: "Password" },
 ];
 
 // The same top bar on every coach page: logo, log out, and tabs to move between pages.
