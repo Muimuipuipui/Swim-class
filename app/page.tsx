@@ -369,12 +369,32 @@ export default function Home() {
       });
   };
 
+  // Tapping the button that's already on clears it (back to not marked).
+  const clearAttendance = (studentId: string) => {
+    setAttendance((prev) => {
+      const next = { ...prev };
+      delete next[studentId];
+      return next;
+    });
+    supabase
+      .from("attendance")
+      .delete()
+      .match({ student_id: studentId, date: toDateKey(selectedDate) })
+      .then(({ error }) => {
+        if (!error) return;
+        console.error("Failed to clear attendance:", error);
+        setSaveError("Attendance didn't save. Check your connection and try again.");
+      });
+  };
+
   const markPresent = (studentId: string) => {
+    if (attendance[studentId]?.status === "present") return clearAttendance(studentId);
     setAttendance((prev) => ({ ...prev, [studentId]: { status: "present" } }));
     writeAttendance(studentId, "present");
   };
 
   const markNotPresent = (studentId: string) => {
+    if (attendance[studentId]?.status === "not_present") return clearAttendance(studentId);
     setAttendance((prev) => ({
       ...prev,
       [studentId]: { status: "not_present" },
@@ -585,6 +605,7 @@ export default function Home() {
                                       ? " on-present"
                                       : ""
                                   }`}
+                                  aria-pressed={entry?.status === "present"}
                                   onClick={() => markPresent(student.id)}
                                 >
                                   Here
@@ -595,6 +616,7 @@ export default function Home() {
                                       ? " on-not_present"
                                       : ""
                                   }`}
+                                  aria-pressed={entry?.status === "not_present"}
                                   onClick={() => markNotPresent(student.id)}
                                 >
                                   Away
