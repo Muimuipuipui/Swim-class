@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import VoiceButton from "./VoiceButton";
+import { BUSINESS_NAME } from "../../lib/brand";
 import { levelName, fromDateKey, shortDate } from "../../lib/display";
 import { DONE, STAGES, stepTimeline, type SkillEvent, groupByPart, levelFor, nextLevel, nextStage, paceFor, PACE_LABEL, stageSummary } from "../../lib/skills";
 import StageMeter from "./StageMeter";
@@ -24,6 +25,7 @@ type Props = {
   lessonNotes: Record<string, string>;
   // The lesson day being logged ("YYYY-MM-DD").
   today: string;
+  parentEmail: string;
   onStepSkill: (skillId: string) => void;
   onSaveNote: (note: string) => void;
   onMoveUp: (nextCode: string) => void;
@@ -44,6 +46,7 @@ export default function CoachSkills({
   lessonDates,
   lessonNotes,
   today,
+  parentEmail,
   onStepSkill,
   onSaveNote,
   onMoveUp,
@@ -89,6 +92,21 @@ export default function CoachSkills({
   // Skills moved today plus what to teach next, kept in curriculum order so nothing jumps while tapping.
   const nextUp = new Set(todo.filter((s) => !movedToday.includes(s.id)).slice(0, SHOW_NEXT).map((s) => s.id));
   const todayList = level.skills.filter((s) => movedToday.includes(s.id) || nextUp.has(s.id));
+
+  // The message parents get: what moved today, the note, and a link to see more.
+  const summary = () => {
+    const lines = [`Hi! ${name}'s swim lesson today (${shortDate(fromDateKey(today))}):`];
+    for (const c of changesOn(today)) {
+      if (c.stage > 0) lines.push(`• ${skillName.get(c.skillId)}: now ${STAGES[c.stage].toLowerCase()}`);
+    }
+    if (lines.length === 1) lines.push("• Practised the skills we're working on.");
+    const said = (draft.trim() || note).trim();
+    if (said) lines.push("", `Coach's note: ${said}`);
+    const origin = typeof window === "undefined" ? "" : window.location.origin;
+    lines.push("", `See ${name}'s progress: ${origin}/parent`, `– ${BUSINESS_NAME}`);
+    return lines.join("\n");
+  };
+  const subject = `${name}'s swim lesson, ${shortDate(fromDateKey(today))}`;
 
   const skillButton = (skill: (typeof level.skills)[number]) => {
     const stage = stageOf(skill.id);
@@ -174,6 +192,23 @@ export default function CoachSkills({
         ) : (
           note && <span className="note-saved">✓ Note saved</span>
         )}
+        <div className="send-row">
+          <span className="send-label">Send to parent</span>
+          <a
+            className="btn btn-sm send-btn whatsapp"
+            href={`https://wa.me/?text=${encodeURIComponent(summary())}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            WhatsApp
+          </a>
+          <a
+            className="btn btn-sm send-btn"
+            href={`mailto:${parentEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(summary())}`}
+          >
+            Email
+          </a>
+        </div>
       </div>
 
       <Fold title={`All ${total} skills`} summary={stageSummary(level.skills, stageOf)}>
