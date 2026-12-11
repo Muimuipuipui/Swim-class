@@ -81,10 +81,15 @@ export default function CoachSkills({
   // Lesson history: every day swum or with a skill change, newest first.
   const skillName = new Map(level.skills.map((s) => [s.id, s.label]));
   const levelEvents = history.filter((e) => skillName.has(e.skillId));
-  const lessonDays = [...new Set([...lessonDates, ...levelEvents.map((e) => e.date), ...Object.keys(lessonNotes)])].sort(
-    (a, b) => b.localeCompare(a)
-  );
-  const changesOn = (date: string) => levelEvents.filter((e) => e.date === date);
+  // A saved "Not started" row is not progress. Only a real step change counts.
+  const realChanges = (date: string) =>
+    level.skills.flatMap((skill) => {
+      const change = changeOnDate(history, skill.id, date);
+      return change && change.from !== change.to ? [change] : [];
+    });
+  const lessonDays = [...new Set([...lessonDates, ...levelEvents.map((e) => e.date), ...Object.keys(lessonNotes)])]
+    .filter((date) => realChanges(date).length > 0 || lessonDates.includes(date) || !!lessonNotes[date])
+    .sort((a, b) => b.localeCompare(a));
 
   const dayChanges = level.skills.flatMap((skill) => {
     const change = changeOnDate(history, skill.id, today);
@@ -283,7 +288,9 @@ export default function CoachSkills({
         }
       >
         {lessonDays.map((date) => {
-          const changes = changesOn(date);
+          const changes = realChanges(date);
+          const up = changes.filter((c) => c.to > c.from).length;
+          const down = changes.filter((c) => c.to < c.from).length;
           const isOpen = openLesson === date;
           return (
             <div key={date} className="hist-lesson">
@@ -293,26 +300,23 @@ export default function CoachSkills({
                 aria-expanded={isOpen}
               >
                 <span>{shortDate(fromDateKey(date))}</span>
-                {changes.length > 0 && (
+                {(up > 0 || down > 0) && (
                   <span className="pill pill-sun">
-                    {changes.length} {changes.length === 1 ? "skill" : "skills"}
+                    {[up ? `${up} up` : "", down ? `${down} back` : ""].filter(Boolean).join(" · ")}
                   </span>
                 )}
                 <span className="chev" aria-hidden="true">{isOpen ? "⌄" : "›"}</span>
               </button>
               {isOpen && (
                 <div className="hist-body">
-                  {changes.length === 0 && <p className="muted">No skill steps saved this lesson.</p>}
+                  {changes.length === 0 && <p className="muted">No skills moved this day.</p>}
                   {changes.map((c) => {
-                    const change = changeOnDate(history, c.skillId, date);
-                    const from = change?.from ?? 0;
-                    const to = change?.to ?? c.stage;
-                    const direction = to > from ? "up" : to < from ? "down" : "";
+                    const direction = c.to > c.from ? "up" : "down";
                     return (
                       <div key={c.skillId} className="hist-line">
                         <span>{skillName.get(c.skillId)}</span>
-                        <span className={`hist-step${direction ? ` ${direction}` : ""}`}>
-                          {from === to ? STAGES[to] : `${changePhrase(from, to)} · ${changeWord(from, to)}`}
+                        <span className={`hist-step ${direction}`}>
+                          {changePhrase(c.from, c.to)} · {changeWord(c.from, c.to)}
                         </span>
                       </div>
                     );
