@@ -205,9 +205,17 @@ export const PACE_LABEL: Record<Pace, string> = {
 };
 
 // How far along a skill is. Most skills take several lessons, so the coach moves
-// each one through these steps (one tap each) instead of a plain done/not done.
+// each one through clear steps that can be seen in the pool (one tap each)
+// instead of a plain done/not done or a gut-feel percentage.
 // 0 means not started. Stored in skill_ticks.stage.
-export const STAGES = ["Not started", "Introduced", "Practising", "Nearly there", "Done"] as const;
+export const STAGES = ["Not started", "With help", "On own", "3 in a row", "Test standard"] as const;
+export const STAGE_MEANING = [
+  "Not tried yet",
+  "Can do it with the coach's help or a float",
+  "Can do it once without help",
+  "Can do it without help 3 times in a row",
+  "Does it the way the SwimSafer test asks",
+] as const;
 export const DONE = 4;
 
 // The next step when the coach taps a skill: 0 → 1 → 2 → 3 → 4 → back to 0.

@@ -434,7 +434,7 @@ export default function ParentPage() {
                       open={openSections.has("skills")}
                       onToggle={() => toggleSection("skills")}
                     >
-                      <p className="hint">Tap a skill to watch it. The bars show how far along it is.</p>
+                      <p className="hint">Tap a skill to watch it. The bars fill as your child goes from doing it with help, to on their own, to 3 times in a row, to the test standard.</p>
                       {level.skills.map((sk, i) => (
                         <div key={sk.id}>
                           {sk.part && sk.part !== level.skills[i - 1]?.part && (

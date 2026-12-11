@@ -1,4 +1,4 @@
--- Skill steps: 1 Introduced, 2 Practising, 3 Nearly there, 4 Done.
+-- Skill steps: 1 With help, 2 On own, 3 Three in a row, 4 Test standard.
 -- Skills already saved keep counting as Done. Safe to run again.
 alter table public.skill_ticks
   add column if not exists stage smallint not null default 4

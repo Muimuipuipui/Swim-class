@@ -217,7 +217,7 @@ export default function Home() {
     return (presentDates[studentId] ?? []).filter((d) => d >= startedOn && d < todayKey).length;
   };
 
-  // One tap moves a skill one step: Introduced → Practising → Nearly there → Done → (clear).
+  // One tap moves a skill one step: With help → On own → 3 in a row → Test standard → (clear).
   const stepSkill = (studentId: string, skillId: string) => {
     const stage = nextStage(ticks[studentId]?.get(skillId) ?? 0);
     setTicks((prev) => {

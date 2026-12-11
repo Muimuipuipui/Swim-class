@@ -9,7 +9,7 @@ type Props = {
   studentId: string;
   name: string;
   levelCode: string;
-  // Each skill's step: 1 Introduced, 2 Practising, 3 Nearly there, 4 Done. Missing = not started.
+  // Each skill's step: 1 With help, 2 On own, 3 Three in a row, 4 Test standard. Missing = not started.
   stages: Map<string, number>;
   lessonsAtLevel: number;
   // False when the child was already part-way through this level before lessons
@@ -93,7 +93,7 @@ export default function CoachSkills({
       {shown.length > 0 && (
         <>
           <div className="skills-heading">{showAll ? "All skills" : "Teach next"}</div>
-          <p className="skills-hint">Tap a skill to move it one step.</p>
+          <p className="skills-hint">Tap to move one step: with help → on own → 3 in a row → test standard.</p>
           {shown.map((skill) => {
             const stage = stageOf(skill.id);
             return (
