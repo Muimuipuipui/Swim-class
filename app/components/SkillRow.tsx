@@ -1,7 +1,7 @@
 "use client";
 
 import SwimScene, { SCENE_CAPTION } from "./SwimScene";
-import type { Skill } from "../../lib/skills";
+import type { Clip, Skill } from "../../lib/skills";
 
 type Props = {
   skill: Skill;
@@ -17,7 +17,20 @@ const STATUS: Record<string, { label: string; pill: string }> = {
   later: { label: "Later", pill: "pill pill-slate" },
 };
 
-// One skill a parent can tap (or hover on a computer) to watch a little cartoon of it.
+function clipUrl(clip: Clip) {
+  const q = new URLSearchParams({
+    start: String(clip.start),
+    end: String(clip.end),
+    autoplay: "1",
+    mute: "1",
+    playsinline: "1",
+    rel: "0",
+  });
+  return `https://www.youtube-nocookie.com/embed/${clip.id}?${q}`;
+}
+
+// One skill a parent can tap (or hover on a computer) to watch it: SwimSafer's own
+// video clip for Stage 1 to Gold, or a little cartoon for our Foundation steps.
 export default function SkillRow({ skill, status, open, onOpen }: Props) {
   const badge = status ? STATUS[status] : null;
   return (
@@ -40,8 +53,27 @@ export default function SkillRow({ skill, status, open, onOpen }: Props) {
       </button>
       {open && (
         <div className="skill-preview">
-          <SwimScene scene={skill.scene} label={skill.label} />
-          <p className="skill-caption">{SCENE_CAPTION[skill.scene]}</p>
+          {skill.clip ? (
+            <>
+              <div className="skill-video">
+                <iframe
+                  src={clipUrl(skill.clip)}
+                  title={`SwimSafer video: ${skill.label}`}
+                  allow="autoplay; encrypted-media; picture-in-picture"
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allowFullScreen
+                />
+              </div>
+              <p className="skill-caption">
+                Official SwimSafer 2.0 assessment video. Tap the speaker for sound.
+              </p>
+            </>
+          ) : skill.scene ? (
+            <>
+              <SwimScene scene={skill.scene} label={skill.label} />
+              <p className="skill-caption">{SCENE_CAPTION[skill.scene]}</p>
+            </>
+          ) : null}
         </div>
       )}
     </div>
