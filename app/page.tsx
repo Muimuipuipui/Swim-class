@@ -426,9 +426,17 @@ export default function Home() {
   };
 
   const today = startOfDay(new Date());
-  const weekStart = addDays(selectedDate, -selectedDate.getDay());
+  // Weeks run Monday to Sunday (getDay: Sunday = 0, Monday = 1).
+  const weekStart = addDays(selectedDate, -((selectedDate.getDay() + 6) % 7));
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-  const weekLabel = `${MONTH_NAMES[weekStart.getMonth()]} ${weekStart.getFullYear()}`;
+  const weekEnd = weekDays[6];
+  // Name both months when a week crosses a month end, e.g. "Nov – Dec 2026".
+  const weekLabel =
+    weekStart.getMonth() === weekEnd.getMonth()
+      ? `${MONTH_NAMES[weekStart.getMonth()]} ${weekStart.getFullYear()}`
+      : weekStart.getFullYear() === weekEnd.getFullYear()
+        ? `${MONTH_NAMES[weekStart.getMonth()].slice(0, 3)} – ${MONTH_NAMES[weekEnd.getMonth()].slice(0, 3)} ${weekEnd.getFullYear()}`
+        : `${MONTH_NAMES[weekStart.getMonth()].slice(0, 3)} ${weekStart.getFullYear()} – ${MONTH_NAMES[weekEnd.getMonth()].slice(0, 3)} ${weekEnd.getFullYear()}`;
 
   if (!authChecked) {
     return (
