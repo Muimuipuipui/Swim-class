@@ -6,12 +6,12 @@ import { STUDENTS, Student } from "./data";
 import { supabase } from "../lib/supabase";
 import { OWNER_EMAIL } from "../lib/auth";
 import { levelName, toDateKey, longDate } from "../lib/display";
+import CoachSkills from "./components/CoachSkills";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
-const DOW_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
 const DAY_NAMES = [
   "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
 ];
@@ -77,6 +77,18 @@ const CLASS_DAYS = new Set(
   STUDENTS.flatMap((s) => s.day.split("/").map((d) => d.trim()))
 );
 
+function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function addDays(date: Date, days: number): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+}
+
+function sameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
 function addMonthsToDateKey(dateKey: string, months: number): string {
   const [y, m, d] = dateKey.split("-").map(Number);
   return toDateKey(new Date(y, m - 1 + months, d));
@@ -116,15 +128,135 @@ export default function Home() {
     return () => subscription.subscription.unsubscribe();
   }, [router]);
 
-  const [year, setYear] = useState(() => new Date().getFullYear());
-  const [month, setMonth] = useState(() => new Date().getMonth());
-  const [selectedDate, setSelectedDate] = useState<Date | null>(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  });
+  const [selectedDate, setSelectedDate] = useState<Date>(() => startOfDay(new Date()));
   const [selectedClassKey, setSelectedClassKey] = useState<string | null>(null);
   const [attendance, setAttendance] = useState<Record<string, AttendanceEntry>>({});
   const [creditNotes, setCreditNotes] = useState<Record<string, string>>({});
+
+  // Skill tracking: current level per swimmer, ticked skills, lessons attended, notes.
+  const [levels, setLevels] = useState<Record<string, { level: string; startedOn: string | null }>>({});
+  const [ticks, setTicks] = useState<Record<string, Set<string>>>({});
+  const [presentDates, setPresentDates] = useState<Record<string, string[]>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!authChecked) return;
+    supabase
+      .from("students")
+      .select("id, level, level_started_on")
+      .then(({ data, error }) => {
+        if (error) {
+          // Older database without level_started_on: fall back to level only.
+          supabase.from("students").select("id, level").then(({ data: basic }) => {
+            const next: Record<string, { level: string; startedOn: string | null }> = {};
+            for (const row of basic ?? []) next[String(row.id)] = { level: row.level, startedOn: null };
+            setLevels(next);
+          });
+          return;
+        }
+        const next: Record<string, { level: string; startedOn: string | null }> = {};
+        for (const row of data ?? []) {
+          next[String(row.id)] = { level: row.level, startedOn: row.level_started_on };
+        }
+        setLevels(next);
+      });
+    supabase
+      .from("skill_ticks")
+      .select("student_id, skill_id")
+      .then(({ data, error }) => {
+        if (error) {
+          console.error("Failed to load skills:", error);
+          return;
+        }
+        const next: Record<string, Set<string>> = {};
+        for (const row of data ?? []) {
+          (next[row.student_id] ??= new Set()).add(row.skill_id);
+        }
+        setTicks(next);
+      });
+    supabase
+      .from("attendance")
+      .select("student_id, date")
+      .eq("status", "present")
+      .then(({ data, error }) => {
+        if (error) {
+          console.error("Failed to load lesson counts:", error);
+          return;
+        }
+        const next: Record<string, string[]> = {};
+        for (const row of data ?? []) (next[row.student_id] ??= []).push(row.date);
+        setPresentDates(next);
+      });
+  }, [authChecked]);
+
+  useEffect(() => {
+    if (!authChecked) return;
+    supabase
+      .from("lesson_notes")
+      .select("student_id, note")
+      .eq("date", toDateKey(selectedDate))
+      .then(({ data, error }) => {
+        if (error) {
+          console.error("Failed to load notes:", error);
+          return;
+        }
+        const next: Record<string, string> = {};
+        for (const row of data ?? []) next[row.student_id] = row.note;
+        setNotes(next);
+      });
+  }, [authChecked, selectedDate]);
+
+  const levelOf = (student: Student) => levels[student.id]?.level ?? student.level;
+
+  const lessonsAtLevel = (studentId: string) => {
+    const startedOn = levels[studentId]?.startedOn ?? "";
+    const todayKey = toDateKey(selectedDate);
+    return (presentDates[studentId] ?? []).filter((d) => d >= startedOn && d < todayKey).length;
+  };
+
+  const toggleSkill = (studentId: string, skillId: string) => {
+    const has = ticks[studentId]?.has(skillId) ?? false;
+    setTicks((prev) => {
+      const set = new Set(prev[studentId] ?? []);
+      if (has) set.delete(skillId);
+      else set.add(skillId);
+      return { ...prev, [studentId]: set };
+    });
+    const request = has
+      ? supabase.from("skill_ticks").delete().eq("student_id", studentId).eq("skill_id", skillId)
+      : supabase.from("skill_ticks").upsert(
+          { student_id: studentId, skill_id: skillId, achieved_on: toDateKey(selectedDate) },
+          { onConflict: "student_id,skill_id" }
+        );
+    request.then(({ error }) => {
+      if (error) console.error("Failed to save skill:", error);
+    });
+  };
+
+  const saveNote = (studentId: string, note: string) => {
+    setNotes((prev) => ({ ...prev, [studentId]: note }));
+    supabase
+      .from("lesson_notes")
+      .upsert(
+        { student_id: studentId, date: toDateKey(selectedDate), note },
+        { onConflict: "student_id,date" }
+      )
+      .then(({ error }) => {
+        if (error) console.error("Failed to save note:", error);
+      });
+  };
+
+  const moveUp = (studentId: string, nextCode: string) => {
+    const startedOn = toDateKey(selectedDate);
+    setLevels((prev) => ({ ...prev, [studentId]: { level: nextCode, startedOn } }));
+    supabase
+      .from("students")
+      .update({ level: nextCode, level_started_on: startedOn })
+      .eq("id", studentId)
+      .then(({ error }) => {
+        if (error) console.error("Failed to move up:", error);
+      });
+  };
 
   const selectDate = (date: Date) => {
     setSelectedDate(date);
@@ -278,31 +410,10 @@ export default function Home() {
     }
   };
 
-  const goToPrevMonth = () => {
-    if (month === 0) {
-      setMonth(11);
-      setYear((y) => y - 1);
-    } else {
-      setMonth((m) => m - 1);
-    }
-  };
-
-  const goToNextMonth = () => {
-    if (month === 11) {
-      setMonth(0);
-      setYear((y) => y + 1);
-    } else {
-      setMonth((m) => m + 1);
-    }
-  };
-
-  const firstDayOfMonth = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-  const cells: (number | null)[] = [
-    ...Array(firstDayOfMonth).fill(null),
-    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
-  ];
+  const today = startOfDay(new Date());
+  const weekStart = addDays(selectedDate, -selectedDate.getDay());
+  const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  const weekLabel = `${MONTH_NAMES[weekStart.getMonth()]} ${weekStart.getFullYear()}`;
 
   if (!authChecked) {
     return (
@@ -321,8 +432,8 @@ export default function Home() {
       <div className="phone">
         <div className="phone-header">
           <div>
-            <div className="brand-kicker">Swim Sparks · Coach</div>
-            <h2>Classes</h2>
+            <div className="brand-kicker">Coach</div>
+            <h2>Your classes</h2>
           </div>
           <div className="header-actions">
             <a href="/admin/accounts" className="btn btn-outline btn-sm">
@@ -340,57 +451,50 @@ export default function Home() {
           </div>
         </div>
         <div className="phone-body">
-          <div className="card">
-            <div className="cal-nav">
-              <button onClick={goToPrevMonth} aria-label="Previous month">
-                ‹
-              </button>
-              <div className="kicker" style={{ margin: 0 }}>
-                {MONTH_NAMES[month]} {year}
-              </div>
-              <button onClick={goToNextMonth} aria-label="Next month">
+          <div className="week-nav">
+            <button
+              className="round-btn"
+              onClick={() => selectDate(addDays(selectedDate, -7))}
+              aria-label="Previous week"
+            >
+              ‹
+            </button>
+            <div className="label">{weekLabel}</div>
+            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+              {!sameDay(selectedDate, today) && (
+                <button className="today-btn" onClick={() => selectDate(today)}>
+                  Today
+                </button>
+              )}
+              <button
+                className="round-btn"
+                onClick={() => selectDate(addDays(selectedDate, 7))}
+                aria-label="Next week"
+              >
                 ›
               </button>
             </div>
-            <div className="cal-grid" style={{ marginTop: "10px" }}>
-              {DOW_LABELS.map((label, i) => (
-                <div className="cal-dow" key={i}>
-                  {label}
-                </div>
-              ))}
-              {cells.map((day, i) => {
-                if (day === null) {
-                  return <div className="cal-cell empty" key={i} />;
-                }
-                const date = new Date(year, month, day);
-                const hasClasses = CLASS_DAYS.has(DAY_NAMES[date.getDay()]);
-                const now = new Date();
-                const isToday =
-                  now.getFullYear() === year &&
-                  now.getMonth() === month &&
-                  now.getDate() === day;
-                const isSelected =
-                  selectedDate !== null &&
-                  selectedDate.getFullYear() === year &&
-                  selectedDate.getMonth() === month &&
-                  selectedDate.getDate() === day;
-
-                return (
-                  <div
-                    key={i}
-                    className={`cal-cell${isToday ? " today" : ""}${
-                      isSelected ? " selected" : ""
-                    }`}
-                    onClick={() => selectDate(date)}
-                  >
-                    <span>{day}</span>
-                    {hasClasses && <span className="dot" />}
-                  </div>
-                );
-              })}
-            </div>
           </div>
-          {selectedDate && (
+          <div className="week-strip">
+            {weekDays.map((date) => {
+              const hasClasses = CLASS_DAYS.has(DAY_NAMES[date.getDay()]);
+              return (
+                <button
+                  key={toDateKey(date)}
+                  className={`day-btn${sameDay(date, today) ? " today" : ""}${
+                    sameDay(date, selectedDate) ? " selected" : ""
+                  }`}
+                  onClick={() => selectDate(date)}
+                  aria-label={longDate(date)}
+                >
+                  <span>{DAY_NAMES[date.getDay()].slice(0, 3)}</span>
+                  <span className="num">{date.getDate()}</span>
+                  <span className={`dot${hasClasses ? "" : " none"}`} />
+                </button>
+              );
+            })}
+          </div>
+          {(
             <>
               <div className="day-heading">{longDate(selectedDate)}</div>
               {(() => {
@@ -410,7 +514,7 @@ export default function Home() {
                   const isOpen = selectedClassKey === cls.key;
                   return (
                   <div key={cls.key} className="class-block">
-                    <div
+                    <button
                       className={`class-card${isOpen ? " open" : ""}`}
                       onClick={() =>
                         setSelectedClassKey((prev) =>
@@ -422,7 +526,7 @@ export default function Home() {
                         <div className="class-time">{cls.time}</div>
                         <div className="class-meta">
                           {cls.students.map((s) => s.name).join(", ")} ·{" "}
-                          {levelName(cls.level)} · {cls.location}
+                          {levelName(levelOf(cls.students[0]))} · {cls.location}
                         </div>
                       </div>
                       <div className="class-right">
@@ -431,13 +535,15 @@ export default function Home() {
                             marked === cls.students.length ? " done" : ""
                           }`}
                         >
-                          {marked}/{cls.students.length}
+                          {marked === cls.students.length
+                            ? "Done"
+                            : `${marked} of ${cls.students.length}`}
                         </span>
                         <span className="chev" aria-hidden="true">
                           ›
                         </span>
                       </div>
-                    </div>
+                    </button>
                     {isOpen && (
                       <div>
                         <div className="class-actions">
@@ -481,7 +587,7 @@ export default function Home() {
                                   )}
                                 </span>
                                 <span className="level">
-                                  {levelName(student.level)}
+                                  {levelName(levelOf(student))}
                                 </span>
                               </div>
                               <div className="status-grid two">
@@ -493,7 +599,7 @@ export default function Home() {
                                   }`}
                                   onClick={() => markPresent(student.id)}
                                 >
-                                  Present
+                                  Here
                                 </button>
                                 <button
                                   className={`status-btn${
@@ -503,7 +609,7 @@ export default function Home() {
                                   }`}
                                   onClick={() => markNotPresent(student.id)}
                                 >
-                                  Not Present
+                                  Away
                                 </button>
                               </div>
                               {entry?.status === "absent_no_show" && (
@@ -541,6 +647,19 @@ export default function Home() {
                                 >
                                   {creditNotes[student.id]}
                                 </div>
+                              )}
+                              {entry?.status !== "absent_no_show" && (
+                                <CoachSkills
+                                  studentId={student.id}
+                                  name={student.name}
+                                  levelCode={levelOf(student)}
+                                  ticked={ticks[student.id] ?? new Set()}
+                                  lessonsAtLevel={lessonsAtLevel(student.id)}
+                                  note={notes[student.id] ?? ""}
+                                  onToggleSkill={(skillId) => toggleSkill(student.id, skillId)}
+                                  onSaveNote={(note) => saveNote(student.id, note)}
+                                  onMoveUp={(nextCode) => moveUp(student.id, nextCode)}
+                                />
                               )}
                             </div>
                           );

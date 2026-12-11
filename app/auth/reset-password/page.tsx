@@ -7,10 +7,10 @@ import { OWNER_EMAIL } from "../../../lib/auth";
 
 const inputStyle = {
   width: "100%",
-  border: "1.5px solid var(--line)",
-  borderRadius: "8px",
-  padding: "10px 12px",
-  fontSize: "14px",
+  border: "2px solid var(--line)",
+  borderRadius: "14px",
+  padding: "12px 14px",
+  fontSize: "16px",
   fontFamily: "inherit",
   color: "var(--ink)",
   background: "#fff",

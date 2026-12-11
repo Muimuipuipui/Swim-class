@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import { OWNER_EMAIL } from "../../lib/auth";
+import Brand from "../components/Brand";
+import { levelFor, paceFor, PACE_LABEL } from "../../lib/skills";
 import {
   levelName,
   nextLessonDate,
@@ -21,6 +23,7 @@ type StudentOption = {
   time: string;
   level: string;
   location: string;
+  level_started_on?: string | null;
 };
 
 type AttendanceRecord = {
@@ -36,9 +39,21 @@ type CreditRecord = {
   used_date: string | null;
 };
 
+type TickRecord = {
+  skill_id: string;
+  achieved_on: string;
+};
+
+type NoteRecord = {
+  date: string;
+  note: string;
+};
+
 type StudentData = {
   attendance?: AttendanceRecord[];
   credits?: CreditRecord[];
+  ticks?: TickRecord[];
+  notes?: NoteRecord[];
 };
 
 function creditDisplayStatus(credit: CreditRecord): "available" | "used" | "expired" {
@@ -98,12 +113,21 @@ export default function ParentPage() {
   useEffect(() => {
     if (!userEmail) return;
 
-    supabase
-      .from("students")
-      .select("id, name, programme, day, time, level, location")
-      .eq("email", userEmail)
-      .order("name")
-      .then(({ data, error }) => {
+    const load = async (): Promise<{ data: StudentOption[] | null; error: unknown }> => {
+      const result = await supabase
+        .from("students")
+        .select("id, name, programme, day, time, level, location, level_started_on")
+        .eq("email", userEmail)
+        .order("name");
+      if (!result.error) return result;
+      // Database without level_started_on yet.
+      return await supabase
+          .from("students")
+          .select("id, name, programme, day, time, level, location")
+          .eq("email", userEmail)
+          .order("name");
+    };
+    load().then(({ data, error }) => {
         if (error) {
           console.error("Failed to load students:", error);
           return;
@@ -132,6 +156,33 @@ export default function ParentPage() {
           setStudentData((prev) => ({
             ...prev,
             [student.id]: { ...prev[student.id], attendance: data ?? [] },
+          }));
+        });
+
+      supabase
+        .from("skill_ticks")
+        .select("skill_id, achieved_on")
+        .eq("student_id", student.id)
+        .then(({ data, error }) => {
+          if (error) console.error("Failed to load skills:", error);
+          setStudentData((prev) => ({
+            ...prev,
+            [student.id]: { ...prev[student.id], ticks: data ?? [] },
+          }));
+        });
+
+      supabase
+        .from("lesson_notes")
+        .select("date, note")
+        .eq("student_id", student.id)
+        .neq("note", "")
+        .order("date", { ascending: false })
+        .limit(1)
+        .then(({ data, error }) => {
+          if (error) console.error("Failed to load notes:", error);
+          setStudentData((prev) => ({
+            ...prev,
+            [student.id]: { ...prev[student.id], notes: data ?? [] },
           }));
         });
 
@@ -184,26 +235,42 @@ export default function ParentPage() {
   const visibleLessons = showAllLessons ? attendance : attendance.slice(0, RECENT_LESSONS);
   const nextLesson = child ? nextLessonDate(child.day) : null;
 
+  const level = child ? levelFor(child.level) : undefined;
+  const tickedIds = new Set((data?.ticks ?? []).map((t) => t.skill_id));
+  const skillsDone = level ? level.skills.filter((sk) => tickedIds.has(sk.id)).length : 0;
+  const lessonsAtLevel = attendance.filter(
+    (a) => a.status === "present" && a.date >= (child?.level_started_on ?? "")
+  ).length;
+  const pace = level ? paceFor(level, skillsDone, lessonsAtLevel) : null;
+  const upNext = level ? level.skills.filter((sk) => !tickedIds.has(sk.id)).slice(0, 2) : [];
+  const lastNote = data?.notes?.[0];
+  const lastPresent = attendance.find((a) => a.status === "present");
+  const lastLessonDate = lastNote?.date ?? lastPresent?.date;
+  const learnedLastLesson =
+    level && lastLessonDate
+      ? level.skills.filter((sk) =>
+          (data?.ticks ?? []).some((t) => t.skill_id === sk.id && t.achieved_on === lastLessonDate)
+        )
+      : [];
+
   return (
     <div className="stage">
       <div className="phone">
         <div className="phone-header">
-          <div>
-            <div className="brand-kicker">Swim Sparks</div>
-            <h2>
-              {child && students.length === 1
-                ? `${firstName(child.name)}'s swimming`
-                : "Your swimmers"}
-            </h2>
-          </div>
+          <Brand />
           <button className="btn btn-outline btn-sm header-action" onClick={logOut}>
             Log out
           </button>
         </div>
         <div className="phone-body">
+          <h1 className="page-title">
+            {child && students.length === 1
+              ? `${firstName(child.name)}'s swimming`
+              : "Your swimmers"}
+          </h1>
           {students.length === 0 ? (
             <div className="card">
-              <p>
+              <p className="muted">
                 We couldn&apos;t find a swimmer linked to {userEmail}. Please
                 message your coach so they can link your account.
               </p>
@@ -235,36 +302,101 @@ export default function ParentPage() {
                 <>
                   <div className="hero-card">
                     <div className="hero-top">
-                      <div className="hero-name">{child.name}</div>
-                      <span className="hero-level">{levelName(child.level)}</span>
+                      <div className="hero-next" style={{ marginTop: 0 }}>
+                        {levelName(child.level)}
+                      </div>
+                      {level && (
+                        <span className="hero-level">
+                          {skillsDone} of {level.skills.length} skills
+                        </span>
+                      )}
                     </div>
-                    <div className="hero-lanes" aria-hidden="true">
-                      <span />
-                      <span />
-                      <span />
+                    {level && (
+                      <div className="progress-track" aria-hidden="true">
+                        <div
+                          className="progress-fill"
+                          style={{ width: `${(skillsDone / level.skills.length) * 100}%` }}
+                        />
+                      </div>
+                    )}
+                    <div className="hero-foot">
+                      <span>
+                        {loaded ? lessonsAttended : "–"}{" "}
+                        {lessonsAttended === 1 ? "lesson" : "lessons"} attended
+                      </span>
+                      {level && pace && loaded && (
+                        <span>
+                          {skillsDone === level.skills.length
+                            ? "Ready for the next level"
+                            : PACE_LABEL[pace]}
+                        </span>
+                      )}
                     </div>
-                    <div className="hero-label">Next lesson</div>
-                    <div className="hero-next">
-                      {nextLesson ? longDate(nextLesson) : child.day}
-                    </div>
-                    <div className="hero-meta">
-                      {child.time} · {child.location}
-                    </div>
+                    <svg
+                      className="hero-wave"
+                      viewBox="0 0 360 36"
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M0 16 C 30 2, 60 2, 90 16 S 150 30, 180 16 S 240 2, 270 16 S 330 30, 360 16 L 360 36 L 0 36 Z"
+                        fill="#33B3BE"
+                      />
+                    </svg>
                   </div>
 
-                  <div className="stat-row">
-                    <div className="stat">
-                      <div className="stat-num">{loaded ? lessonsAttended : "–"}</div>
-                      <div className="stat-label">Lessons attended</div>
-                    </div>
-                    <div className={`stat${availableCredits.length > 0 ? " stat-highlight" : ""}`}>
-                      <div className="stat-num">
-                        {loaded ? availableCredits.length : "–"}
+                  {lastLessonDate && (
+                    <div className="card">
+                      <div className="list-line" style={{ padding: 0 }}>
+                        <span className="section-title" style={{ margin: 0 }}>
+                          Last lesson
+                        </span>
+                        <span className="muted" style={{ fontSize: "13px" }}>
+                          {shortDate(fromDateKey(lastLessonDate))}
+                        </span>
                       </div>
-                      <div className="stat-label">
-                        Make-up {availableCredits.length === 1 ? "credit" : "credits"}
-                      </div>
+                      {lastNote && lastNote.date === lastLessonDate && (
+                        <p className="note-text">{lastNote.note}</p>
+                      )}
+                      {learnedLastLesson.length > 0 && (
+                        <div className="skill-chips">
+                          {learnedLastLesson.map((sk) => (
+                            <span key={sk.id} className="pill pill-green">
+                              New: {sk.label}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {!lastNote && learnedLastLesson.length === 0 && (
+                        <p className="muted">
+                          {firstName(child.name)} swam with the coach. Notes from
+                          lessons will show here.
+                        </p>
+                      )}
                     </div>
+                  )}
+
+                  {upNext.length > 0 && (
+                    <div className="card">
+                      <div className="section-title">Working on next</div>
+                      {upNext.map((sk) => (
+                        <div key={sk.id} className="list-line">
+                          <span>{sk.label}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="notice-card" style={{ marginTop: "14px" }}>
+                    <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--sun-ink)" }}>
+                      Next lesson
+                    </span>
+                    <strong style={{ fontFamily: "var(--font-display)", fontSize: "19px", fontWeight: 600 }}>
+                      {nextLesson ? longDate(nextLesson) : child.day}
+                    </strong>
+                    <span>
+                      {child.time} at {child.location}
+                    </span>
                   </div>
 
                   {availableCredits.length > 0 && (
@@ -298,7 +430,7 @@ export default function ParentPage() {
                                   : "pill pill-slate"
                               }
                             >
-                              {record.status === "present" ? "Attended" : "Missed"}
+                              {record.status === "present" ? "Swam" : "Missed"}
                             </span>
                           </div>
                         ))}
