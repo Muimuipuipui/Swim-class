@@ -203,3 +203,45 @@ export const PACE_LABEL: Record<Pace, string> = {
   on_track: "On track",
   behind: "Needs more time",
 };
+
+// How far along a skill is. Most skills take several lessons, so the coach moves
+// each one through clear steps that can be seen in the pool (one tap each)
+// instead of a plain done/not done or a gut-feel percentage.
+// 0 means not started. Stored in skill_ticks.stage.
+export const STAGES = ["Not started", "With help", "On own", "3 in a row", "Test standard"] as const;
+export const STAGE_MEANING = [
+  "Not tried yet",
+  "Can do it with the coach's help or a float",
+  "Can do it once without help",
+  "Can do it without help 3 times in a row",
+  "Does it the way the SwimSafer test asks",
+] as const;
+export const DONE = 4;
+
+// The next step when the coach taps a skill: 0 → 1 → 2 → 3 → 4 → back to 0.
+export function nextStage(stage: number): number {
+  return stage >= DONE ? 0 : stage + 1;
+}
+
+// Skills grouped the way the SwimSafer pages list them (Swim, Sequence 1A, 1B…).
+// Foundation skills have no groups, so they come back as one "Skills" group.
+export function groupByPart(skills: Skill[]): { part: string; skills: Skill[] }[] {
+  const groups: { part: string; skills: Skill[] }[] = [];
+  for (const sk of skills) {
+    const part = sk.part ?? "Skills";
+    const last = groups[groups.length - 1];
+    if (last && last.part === part) last.skills.push(sk);
+    else groups.push({ part, skills: [sk] });
+  }
+  return groups;
+}
+
+// "2 done · 1 under way · 3 to go" for a list of skills.
+export function stageSummary(skills: Skill[], stageOf: (id: string) => number): string {
+  const done = skills.filter((s) => stageOf(s.id) === DONE).length;
+  const going = skills.filter((s) => stageOf(s.id) > 0 && stageOf(s.id) < DONE).length;
+  const left = skills.length - done - going;
+  return [done && `${done} done`, going && `${going} under way`, left && `${left} to go`]
+    .filter(Boolean)
+    .join(" · ");
+}
