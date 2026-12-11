@@ -3,7 +3,7 @@
 import SwimScene, { SCENE_CAPTION } from "./SwimScene";
 import ClipPlayer from "./ClipPlayer";
 import StageMeter from "./StageMeter";
-import { changePhrase, changeWord, type Skill } from "../../lib/skills";
+import { type Skill } from "../../lib/skills";
 
 type Props = {
   skill: Skill;
@@ -12,6 +12,7 @@ type Props = {
   // Moved forward in the lesson being shown.
   fresh?: boolean;
   // What changed in the lesson being shown. Omit on the overall skill list.
+  // Progress is shown on the bars (solid = already had, stripe = newly gained or lost).
   change?: { from: number; to: number };
   // Not started yet, but it's one of the next ones to learn.
   upNext?: boolean;
@@ -38,17 +39,10 @@ export default function SkillRow({ skill, stage, fresh, change, upNext, open, on
             <path d="M8 5v14l11-7z" />
           </svg>
         </span>
-        <span className="skill-row-label">
-          {skill.label}
-          {change && change.from !== change.to && (
-            <span className={`skill-change ${change.to > change.from ? "up" : "down"}`}>
-              {changePhrase(change.from, change.to)} · {changeWord(change.from, change.to)}
-            </span>
-          )}
-        </span>
+        <span className="skill-row-label">{skill.label}</span>
         {change && change.from !== change.to ? (
           <span className={`stage-pill ${change.to > change.from ? "fresh" : "down"}`}>
-            <StageMeter stage={change.to} label />
+            <StageMeter stage={change.to} from={change.from} label />
           </span>
         ) : stage === 0 ? (
           <span className={upNext ? "pill pill-sun" : "pill pill-slate"}>{upNext ? "Up next" : "Not started"}</span>
