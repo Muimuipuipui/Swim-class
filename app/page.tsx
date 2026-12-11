@@ -66,7 +66,7 @@ function classesForDay(dayName: string): ClassGroup[] {
   );
 }
 
-type AttendanceStatus = "present" | "absent_no_show";
+type AttendanceStatus = "present" | "not_present";
 
 type AttendanceEntry = {
   status?: AttendanceStatus;
@@ -126,6 +126,7 @@ export default function Home() {
   const [selectedDate, setSelectedDate] = useState<Date>(() => startOfDay(new Date()));
   const [selectedClassKey, setSelectedClassKey] = useState<string | null>(null);
   const [attendance, setAttendance] = useState<Record<string, AttendanceEntry>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Skill tracking: current level per swimmer, ticked skills, lessons attended, notes.
   const [levels, setLevels] = useState<Record<string, { level: string; startedOn: string | null }>>({});
@@ -352,7 +353,9 @@ export default function Home() {
         { onConflict: "student_id,date" }
       )
       .then(({ error }) => {
-        if (error) console.error("Failed to save attendance:", error);
+        if (!error) return;
+        console.error("Failed to save attendance:", error);
+        setSaveError("Attendance didn't save. Check your connection and try again.");
       });
   };
 
@@ -364,9 +367,9 @@ export default function Home() {
   const markNotPresent = (studentId: string) => {
     setAttendance((prev) => ({
       ...prev,
-      [studentId]: { status: "absent_no_show" },
+      [studentId]: { status: "not_present" },
     }));
-    writeAttendance(studentId, "absent_no_show");
+    writeAttendance(studentId, "not_present");
   };
 
   const markAllPresent = (students: Student[]) => {
@@ -382,12 +385,12 @@ export default function Home() {
     setAttendance((prev) => {
       const next = { ...prev };
       for (const student of students) {
-        next[student.id] = { status: "absent_no_show" };
+        next[student.id] = { status: "not_present" };
       }
       return next;
     });
     for (const student of students) {
-      writeAttendance(student.id, "absent_no_show");
+      writeAttendance(student.id, "not_present");
     }
   };
 
@@ -442,6 +445,11 @@ export default function Home() {
               </button>
             </div>
           </div>
+          {saveError && (
+            <div className="acct-notice error" role="alert" onClick={() => setSaveError(null)}>
+              {saveError}
+            </div>
+          )}
           <div className="week-strip">
             {weekDays.map((date) => {
               const hasClasses = CLASS_DAYS.has(DAY_NAMES[date.getDay()]);
@@ -565,8 +573,8 @@ export default function Home() {
                                 </button>
                                 <button
                                   className={`status-btn${
-                                    entry?.status === "absent_no_show"
-                                      ? " on-absent_no_show"
+                                    entry?.status === "not_present"
+                                      ? " on-not_present"
                                       : ""
                                   }`}
                                   onClick={() => markNotPresent(student.id)}
@@ -574,7 +582,7 @@ export default function Home() {
                                   Away
                                 </button>
                               </div>
-                              {entry?.status !== "absent_no_show" && (
+                              {entry?.status !== "not_present" && (
                                 <CoachSkills
                                   studentId={student.id}
                                   name={student.name}

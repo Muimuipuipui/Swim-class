@@ -8,7 +8,7 @@ import { supabase } from "../../lib/supabase";
 import { OWNER_EMAIL } from "../../lib/auth";
 import { levelName, toDateKey, fromDateKey } from "../../lib/display";
 
-type Status = "present" | "absent_no_show";
+type Status = "present" | "not_present";
 
 const WEEKS_SHOWN = 6;
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -38,7 +38,7 @@ function classDays(day: string) {
 // Tap order: not marked -> Here -> Away -> not marked.
 function nextStatus(s: Status | undefined): Status | undefined {
   if (!s) return "present";
-  if (s === "present") return "absent_no_show";
+  if (s === "present") return "not_present";
   return undefined;
 }
 
@@ -241,7 +241,7 @@ export default function AttendancePage() {
                               const st = marks[s.id]?.[key];
                               const date = fromDateKey(key);
                               const future = date > today;
-                              const label = st === "present" ? "Here" : st === "absent_no_show" ? "Away" : "Not marked";
+                              const label = st === "present" ? "Here" : st === "not_present" ? "Away" : "Not marked";
                               return (
                                 <button
                                   key={key}
@@ -256,7 +256,7 @@ export default function AttendancePage() {
                                   })}: ${label}. Tap to change.`}
                                   title={`${dayNum(date)}: ${label}`}
                                 >
-                                  {st === "present" ? "✓" : st === "absent_no_show" ? "✕" : ""}
+                                  {st === "present" ? "✓" : st === "not_present" ? "✕" : ""}
                                 </button>
                               );
                             })}
