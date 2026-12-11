@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { BUSINESS_NAME } from "../lib/brand";
 
 export const metadata: Metadata = {
-  title: "Swim Sparks",
-  description: "Swim Sparks parent portal and coach dashboard",
+  title: BUSINESS_NAME,
+  description: `${BUSINESS_NAME} parent portal and coach dashboard`,
 };
 
 export const viewport: Viewport = {

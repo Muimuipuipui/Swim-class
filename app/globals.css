@@ -177,3 +177,27 @@ input, textarea{font-size:16px;}
 .hero-foot{display:flex; justify-content:space-between; margin-top:10px; font-size:14px; font-weight:700; color:#E6FAF8;}
 .skill-chips{display:flex; flex-wrap:wrap; gap:8px; margin-top:10px;}
 .note-text{font-size:15px; line-height:1.5; font-weight:600; margin-top:6px;}
+
+/* ---------- parent: tap a skill to watch it ---------- */
+.skill-row{border-radius:18px; transition:background .15s;}
+.skill-row.open{background:var(--teal-pale);}
+.skill-row + .skill-row{margin-top:4px;}
+.skill-row-btn{width:100%; border:0; background:none; display:flex; align-items:center; gap:10px; padding:10px 8px; min-height:48px; font:inherit; font-weight:700; font-size:15px; color:var(--ink); text-align:left; cursor:pointer; border-radius:18px;}
+.skill-row-btn:hover{background:var(--teal-pale);}
+.skill-play{width:28px; height:28px; border-radius:50%; background:var(--teal); color:#fff; display:grid; place-items:center; flex-shrink:0; padding-left:2px;}
+.skill-row.open .skill-play{background:var(--sun); color:var(--ink);}
+.skill-row-label{flex:1;}
+.skill-preview{padding:0 8px 12px;}
+.swim-scene{display:block; width:100%; height:auto; border-radius:16px;}
+.skill-caption{font-size:14px; font-weight:600; color:var(--slate); margin-top:8px; line-height:1.45;}
+.hint{font-size:13px; font-weight:700; color:var(--slate); margin:-2px 0 8px;}
+
+/* ---------- parent: open a lesson ---------- */
+.lesson-row + .lesson-row{border-top:1px solid #EAF3F3;}
+.lesson-btn{width:100%; border:0; background:none; display:flex; justify-content:space-between; align-items:center; gap:8px; padding:12px 2px; min-height:48px; font:inherit; font-weight:600; font-size:15px; color:var(--ink); cursor:pointer; text-align:left;}
+.lesson-btn .right{display:flex; align-items:center; gap:8px;}
+.lesson-btn .chev{transition:transform .15s;}
+.lesson-row.open .lesson-btn .chev{transform:rotate(90deg);}
+.lesson-detail{padding:0 2px 14px;}
+.lesson-detail .note-text{margin:0 0 8px;}
+@media (prefers-reduced-motion: reduce){ .swim-scene *{animation:none !important;} }

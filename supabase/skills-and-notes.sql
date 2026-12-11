@@ -1,4 +1,4 @@
--- Skill tracking and lesson notes for the Swim Sparks portal.
+-- Skill tracking and lesson notes for the swim school portal.
 -- Run once in Supabase: Dashboard > SQL Editor > New query > paste > Run.
 -- Safe to run again.
 

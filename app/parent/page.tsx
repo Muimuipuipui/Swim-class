@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import { OWNER_EMAIL } from "../../lib/auth";
 import Brand from "../components/Brand";
+import SkillRow from "../components/SkillRow";
 import { levelFor, paceFor, PACE_LABEL } from "../../lib/skills";
 import {
   levelName,
@@ -77,6 +78,8 @@ export default function ParentPage() {
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [showAllLessons, setShowAllLessons] = useState(false);
   const [showPastCredits, setShowPastCredits] = useState(false);
+  const [openSkill, setOpenSkill] = useState<string | null>(null);
+  const [openLesson, setOpenLesson] = useState<string | null>(null);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -175,9 +178,7 @@ export default function ParentPage() {
         .from("lesson_notes")
         .select("date, note")
         .eq("student_id", student.id)
-        .neq("note", "")
         .order("date", { ascending: false })
-        .limit(1)
         .then(({ data, error }) => {
           if (error) console.error("Failed to load notes:", error);
           setStudentData((prev) => ({
@@ -242,8 +243,19 @@ export default function ParentPage() {
     (a) => a.status === "present" && a.date >= (child?.level_started_on ?? "")
   ).length;
   const pace = level ? paceFor(level, skillsDone, lessonsAtLevel) : null;
-  const upNext = level ? level.skills.filter((sk) => !tickedIds.has(sk.id)).slice(0, 2) : [];
-  const lastNote = data?.notes?.[0];
+  const nextIds = new Set(
+    level ? level.skills.filter((sk) => !tickedIds.has(sk.id)).slice(0, 2).map((sk) => sk.id) : []
+  );
+  const noteByDate = new Map((data?.notes ?? []).filter((n) => n.note).map((n) => [n.date, n.note]));
+  const lastNote = (data?.notes ?? []).find((n) => n.note);
+  const skillsLearnedOn = (date: string) =>
+    level
+      ? level.skills.filter((sk) =>
+          (data?.ticks ?? []).some((t) => t.skill_id === sk.id && t.achieved_on === date)
+        )
+      : [];
+  const skillToggle = (key: string) => (open: boolean) =>
+    setOpenSkill((prev) => (open ? key : prev === key ? null : prev));
   const lastPresent = attendance.find((a) => a.status === "present");
   const lastLessonDate = lastNote?.date ?? lastPresent?.date;
   const learnedLastLesson =
@@ -359,11 +371,15 @@ export default function ParentPage() {
                         <p className="note-text">{lastNote.note}</p>
                       )}
                       {learnedLastLesson.length > 0 && (
-                        <div className="skill-chips">
+                        <div style={{ marginTop: "8px" }}>
                           {learnedLastLesson.map((sk) => (
-                            <span key={sk.id} className="pill pill-green">
-                              New: {sk.label}
-                            </span>
+                            <SkillRow
+                              key={sk.id}
+                              skill={sk}
+                              status="new"
+                              open={openSkill === `last:${sk.id}`}
+                              onOpen={skillToggle(`last:${sk.id}`)}
+                            />
                           ))}
                         </div>
                       )}
@@ -376,13 +392,18 @@ export default function ParentPage() {
                     </div>
                   )}
 
-                  {upNext.length > 0 && (
+                  {level && (
                     <div className="card">
-                      <div className="section-title">Working on next</div>
-                      {upNext.map((sk) => (
-                        <div key={sk.id} className="list-line">
-                          <span>{sk.label}</span>
-                        </div>
+                      <div className="section-title">{levelName(child.level)} skills</div>
+                      <p className="hint">Tap a skill to see what it looks like.</p>
+                      {level.skills.map((sk) => (
+                        <SkillRow
+                          key={sk.id}
+                          skill={sk}
+                          status={tickedIds.has(sk.id) ? "done" : nextIds.has(sk.id) ? "next" : "later"}
+                          open={openSkill === `level:${sk.id}`}
+                          onOpen={skillToggle(`level:${sk.id}`)}
+                        />
                       ))}
                     </div>
                   )}
@@ -420,20 +441,56 @@ export default function ParentPage() {
                       <p className="muted">No lessons recorded yet.</p>
                     ) : (
                       <>
-                        {visibleLessons.map((record) => (
-                          <div key={record.date} className="list-line">
-                            <span>{shortDate(fromDateKey(record.date))}</span>
-                            <span
-                              className={
-                                record.status === "present"
-                                  ? "pill pill-green"
-                                  : "pill pill-slate"
-                              }
-                            >
-                              {record.status === "present" ? "Swam" : "Missed"}
-                            </span>
-                          </div>
-                        ))}
+                        <p className="hint">Tap a lesson to see what was learned.</p>
+                        {visibleLessons.map((record) => {
+                          const isOpen = openLesson === record.date;
+                          const learned = skillsLearnedOn(record.date);
+                          const note = noteByDate.get(record.date);
+                          const swam = record.status === "present";
+                          return (
+                            <div key={record.date} className={`lesson-row${isOpen ? " open" : ""}`}>
+                              <button
+                                className="lesson-btn"
+                                onClick={() => setOpenLesson(isOpen ? null : record.date)}
+                                aria-expanded={isOpen}
+                              >
+                                <span>{shortDate(fromDateKey(record.date))}</span>
+                                <span className="right">
+                                  {learned.length > 0 && (
+                                    <span className="pill pill-sun">
+                                      {learned.length} new
+                                    </span>
+                                  )}
+                                  <span className={swam ? "pill pill-green" : "pill pill-slate"}>
+                                    {swam ? "Swam" : "Missed"}
+                                  </span>
+                                  <span className="chev" aria-hidden="true">›</span>
+                                </span>
+                              </button>
+                              {isOpen && (
+                                <div className="lesson-detail">
+                                  {note && <p className="note-text">{note}</p>}
+                                  {learned.map((sk) => (
+                                    <SkillRow
+                                      key={sk.id}
+                                      skill={sk}
+                                      status="new"
+                                      open={openSkill === `lesson:${record.date}:${sk.id}`}
+                                      onOpen={skillToggle(`lesson:${record.date}:${sk.id}`)}
+                                    />
+                                  ))}
+                                  {!note && learned.length === 0 && (
+                                    <p className="muted">
+                                      {swam
+                                        ? "No notes or new skills were recorded for this lesson."
+                                        : `${firstName(child.name)} missed this lesson.`}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                         {attendance.length > RECENT_LESSONS && (
                           <button
                             className="text-button"

@@ -1,4 +1,6 @@
-// The Swim Sparks logo: a sunny tile with a swimmer over two waves.
+import { BUSINESS_NAME } from "../../lib/brand";
+
+// The logo: a sunny tile with a swimmer over two waves.
 export default function Brand() {
   return (
     <div className="brand">
@@ -9,7 +11,7 @@ export default function Brand() {
           <circle cx="12" cy="7" r="3" />
         </svg>
       </div>
-      <div className="brand-name">Swim Sparks</div>
+      <div className="brand-name">{BUSINESS_NAME}</div>
     </div>
   );
 }
