@@ -78,18 +78,17 @@ export default function CoachSkills({
   const day = (key: string) => fromDateKey(key).toLocaleDateString("en-SG", { day: "numeric", month: "short" });
   const lessonTitle = today === toDateKey(new Date()) ? "Today's lesson" : `${day(today)} lesson`;
 
-  // Lesson history: every day swum or with a skill change, newest first.
+  // Lesson history: only days with an attendance mark (Here or Away). A note or a
+  // skill row on an unmarked day is not a lesson.
   const skillName = new Map(level.skills.map((s) => [s.id, s.label]));
-  const levelEvents = history.filter((e) => skillName.has(e.skillId));
   // A saved "Not started" row is not progress. Only a real step change counts.
   const realChanges = (date: string) =>
     level.skills.flatMap((skill) => {
       const change = changeOnDate(history, skill.id, date);
       return change && change.from !== change.to ? [change] : [];
     });
-  const lessonDays = [...new Set([...lessonDates, ...levelEvents.map((e) => e.date), ...Object.keys(lessonNotes)])]
-    .filter((date) => realChanges(date).length > 0 || lessonDates.includes(date) || !!lessonNotes[date])
-    .sort((a, b) => b.localeCompare(a));
+  const markedDays = new Set(lessonDates);
+  const lessonDays = [...markedDays].sort((a, b) => b.localeCompare(a));
 
   const dayChanges = level.skills.flatMap((skill) => {
     const change = changeOnDate(history, skill.id, today);

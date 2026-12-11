@@ -138,6 +138,7 @@ export default function Home() {
   const [parentEmails, setParentEmails] = useState<Record<string, string>>({});
   const [ticks, setTicks] = useState<Record<string, Map<string, number>>>({});
   const [presentDates, setPresentDates] = useState<Record<string, string[]>>({});
+  const [markedDates, setMarkedDates] = useState<Record<string, string[]>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   // Dated record of every skill step (one entry per skill per lesson day), and every note.
   const [history, setHistory] = useState<Record<string, SkillEvent[]>>({});
@@ -219,17 +220,21 @@ export default function Home() {
       });
     supabase
       .from("attendance")
-      .select("student_id, date")
-      .eq("status", "present")
+      .select("student_id, date, status")
       .gte("date", since)
       .then(({ data, error }) => {
         if (error) {
           console.error("Failed to load lesson counts:", error);
           return;
         }
-        const next: Record<string, string[]> = {};
-        for (const row of data ?? []) (next[row.student_id] ??= []).push(row.date);
-        setPresentDates(next);
+        const present: Record<string, string[]> = {};
+        const marked: Record<string, string[]> = {};
+        for (const row of data ?? []) {
+          (marked[row.student_id] ??= []).push(row.date);
+          if (row.status === "present") (present[row.student_id] ??= []).push(row.date);
+        }
+        setPresentDates(present);
+        setMarkedDates(marked);
       });
   }, [authChecked]);
 
@@ -747,7 +752,7 @@ export default function Home() {
                                   levelStartKnown={!!levels[student.id]?.startedOn}
                                   note={notes[student.id] ?? ""}
                                   history={history[student.id] ?? []}
-                                  lessonDates={presentDates[student.id] ?? []}
+                                  lessonDates={markedDates[student.id] ?? []}
                                   lessonNotes={allNotes[student.id] ?? {}}
                                   today={toDateKey(selectedDate)}
                                   parentEmail={parentEmails[student.id] ?? ""}
