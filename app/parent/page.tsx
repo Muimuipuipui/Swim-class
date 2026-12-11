@@ -395,15 +395,19 @@ export default function ParentPage() {
                   {level && (
                     <div className="card">
                       <div className="section-title">{levelName(child.level)} skills</div>
-                      <p className="hint">Tap a skill to see what it looks like.</p>
-                      {level.skills.map((sk) => (
-                        <SkillRow
-                          key={sk.id}
-                          skill={sk}
-                          status={tickedIds.has(sk.id) ? "done" : nextIds.has(sk.id) ? "next" : "later"}
-                          open={openSkill === `level:${sk.id}`}
-                          onOpen={skillToggle(`level:${sk.id}`)}
-                        />
+                      <p className="hint">Tap a skill to watch it.</p>
+                      {level.skills.map((sk, i) => (
+                        <div key={sk.id}>
+                          {sk.part && sk.part !== level.skills[i - 1]?.part && (
+                            <div className="skill-part">{sk.part}</div>
+                          )}
+                          <SkillRow
+                            skill={sk}
+                            status={tickedIds.has(sk.id) ? "done" : nextIds.has(sk.id) ? "next" : "later"}
+                            open={openSkill === `level:${sk.id}`}
+                            onOpen={skillToggle(`level:${sk.id}`)}
+                          />
+                        </div>
                       ))}
                     </div>
                   )}
