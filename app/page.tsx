@@ -586,6 +586,7 @@ export default function Home() {
                                   history={history[student.id] ?? []}
                                   lessonDates={presentDates[student.id] ?? []}
                                   lessonNotes={allNotes[student.id] ?? {}}
+                                  today={toDateKey(selectedDate)}
                                   onStepSkill={(skillId) => stepSkill(student.id, skillId)}
                                   onSaveNote={(note) => saveNote(student.id, note)}
                                   onMoveUp={(nextCode) => moveUp(student.id, nextCode)}
