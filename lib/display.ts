@@ -5,8 +5,17 @@ const LEVEL_PREFIXES: Record<string, string> = {
   S: "Stage",
 };
 
-// "F2" -> "Foundation 2", "S1" -> "Stage 1". Anything else is shown as stored.
+// Codes past Stage 3 are the SwimSafer awards.
+const AWARD_LEVELS: Record<string, string> = {
+  S4: "Bronze",
+  S5: "Silver",
+  S6: "Gold",
+};
+
+// "F2" -> "Foundation 2", "S1" -> "Stage 1", "S5" -> "Silver". Anything else is shown as stored.
 export function levelName(code: string): string {
+  const award = AWARD_LEVELS[code.trim().toUpperCase()];
+  if (award) return award;
   const match = /^([A-Za-z])\s*(\d+)$/.exec(code.trim());
   if (!match) return code;
   const prefix = LEVEL_PREFIXES[match[1].toUpperCase()];
