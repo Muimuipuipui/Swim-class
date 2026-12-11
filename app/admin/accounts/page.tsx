@@ -1,157 +1,257 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import CoachNav from "../../components/CoachNav";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
 import { OWNER_EMAIL } from "../../../lib/auth";
 
-const inputStyle = {
-  width: "100%",
-  border: "2px solid var(--line)",
-  borderRadius: "14px",
-  padding: "12px 14px",
-  fontSize: "16px",
-  fontFamily: "inherit",
-  color: "var(--ink)",
-  background: "#fff",
-  marginBottom: "12px",
-} as const;
-
-type LogEntry = {
+type KidRef = { id: string; name: string };
+type Kid = KidRef & { email: string | null };
+type Account = {
+  id: string;
   email: string;
-  status: "ok" | "error";
-  detail: string;
+  createdAt: string;
+  lastSignIn: string | null;
+  isCoach: boolean;
+  kids: KidRef[];
 };
+type Data = { accounts: Account[]; kids: Kid[]; waiting: Kid[] };
+type Notice = { tone: "ok" | "error"; text: string; password?: string; email?: string };
 
-async function upsertAccount(
-  email: string,
-  password: string,
-  accessToken: string
-): Promise<LogEntry> {
-  try {
-    const res = await fetch("/api/admin/upsert-account", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({ email, password }),
+async function token() {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? "";
+}
+
+async function api(method: "GET" | "POST", body?: object) {
+  const res = await fetch("/api/admin/accounts", {
+    method,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${await token()}` },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error ?? "Something went wrong");
+  return json;
+}
+
+function when(iso: string | null) {
+  if (!iso) return "Never logged in";
+  const d = new Date(iso);
+  return `Last logged in ${d.toLocaleDateString("en-SG", { day: "numeric", month: "short", timeZone: "Asia/Singapore" })}`;
+}
+
+// Shows a password once so the coach can copy it and send it to the parent.
+function PasswordNotice({ n, onClose }: { n: Notice; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const text = `Login for ${n.email}\nPassword: ${n.password}\n${window.location.origin}/login`;
+  return (
+    <div className={`acct-notice ${n.tone}`}>
+      <div>{n.text}</div>
+      {n.password && (
+        <>
+          <div className="acct-password">{n.password}</div>
+          <p className="acct-small">
+            Send this to the parent. They can change it any time from &quot;Forgot password&quot; on the login page.
+          </p>
+          <div className="acct-actions">
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={() => navigator.clipboard.writeText(text).then(() => setCopied(true))}
+            >
+              {copied ? "Copied" : "Copy login details"}
+            </button>
+            <button className="btn btn-sm acct-ghost" onClick={onClose}>Done</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function AccountCard({
+  a,
+  kids,
+  busy,
+  run,
+}: {
+  a: Account;
+  kids: Kid[];
+  busy: boolean;
+  run: (label: string, fn: () => Promise<Notice | void>) => void;
+}) {
+  const [pick, setPick] = useState("");
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const others = kids.filter((k) => !a.kids.some((m) => m.id === k.id));
+  const owner = (k: Kid) => (k.email ? ` (now with ${k.email})` : "");
+
+  const act = (label: string, fn: () => Promise<Notice | void>) =>
+    run(label, async () => {
+      const n = await fn();
+      if (n) setNotice(n);
     });
-    const body = await res.json();
-    if (!res.ok) {
-      return { email, status: "error", detail: body.error ?? "Unknown error" };
-    }
-    return { email, status: "ok", detail: body.status };
-  } catch (err) {
-    return {
-      email,
-      status: "error",
-      detail: err instanceof Error ? err.message : "Request failed",
-    };
-  }
+
+  return (
+    <div className="card acct-card">
+      <div className="acct-head">
+        <div style={{ minWidth: 0 }}>
+          <div className="acct-email">{a.email}</div>
+          <div className="acct-small">{when(a.lastSignIn)}</div>
+        </div>
+        <span className={a.isCoach ? "pill pill-sun" : "pill pill-green"}>{a.isCoach ? "Coach" : "Parent"}</span>
+      </div>
+
+      {!a.isCoach && (
+        <>
+          <div className="acct-label">Kids they can see</div>
+          {a.kids.length === 0 && <p className="acct-small">No kids linked yet, so this parent sees an empty page.</p>}
+          <div className="acct-kids">
+            {a.kids.map((k) => (
+              <span key={k.id} className="acct-kid">
+                {k.name}
+                <button
+                  aria-label={`Unlink ${k.name}`}
+                  disabled={busy}
+                  onClick={() =>
+                    act(`Unlinking ${k.name}`, async () => {
+                      await api("POST", { action: "unlink", studentId: k.id });
+                    })
+                  }
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+          {others.length > 0 && (
+            <div className="acct-link-row">
+              <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Child to link">
+                <option value="">Link a child…</option>
+                {others.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.name}
+                    {owner(k)}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="btn btn-sm btn-primary"
+                disabled={!pick || busy}
+                onClick={() =>
+                  act("Linking", async () => {
+                    await api("POST", { action: "link", studentId: pick, email: a.email });
+                    setPick("");
+                  })
+                }
+              >
+                Link
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      <div className="acct-label">Password</div>
+      <div className="acct-actions">
+        <button
+          className="btn btn-sm acct-ghost"
+          disabled={busy}
+          onClick={() =>
+            act("Sending reset email", async () => {
+              const { error } = await supabase.auth.resetPasswordForEmail(a.email, {
+                redirectTo: `${window.location.origin}/auth/reset-password`,
+              });
+              if (error) throw error;
+              return { tone: "ok", text: `Sent a "set your password" email to ${a.email}.` };
+            })
+          }
+        >
+          Email a reset link
+        </button>
+        <button
+          className="btn btn-sm acct-ghost"
+          disabled={busy}
+          onClick={() =>
+            act("Making a new password", async () => {
+              const r = await api("POST", { action: "set_password", userId: a.id });
+              return { tone: "ok", text: "New password set. The old one no longer works.", password: r.password, email: a.email };
+            })
+          }
+        >
+          Make a new password
+        </button>
+      </div>
+      {notice && <PasswordNotice n={notice} onClose={() => setNotice(null)} />}
+    </div>
+  );
 }
 
 export default function AdminAccountsPage() {
   const router = useRouter();
-  const [authChecked, setAuthChecked] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [data, setData] = useState<Data | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [singleStatus, setSingleStatus] = useState<"idle" | "working">("idle");
-  const [singleResult, setSingleResult] = useState<LogEntry | null>(null);
-
-  const [bulkStatus, setBulkStatus] = useState<"idle" | "working">("idle");
-  const [bulkLog, setBulkLog] = useState<LogEntry[]>([]);
+  const [created, setCreated] = useState<Notice | null>(null);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
-      if (!data.user || data.user.email !== OWNER_EMAIL) {
-        router.replace("/login");
-        return;
-      }
-      setAuthChecked(true);
+      if (!data.user || data.user.email !== OWNER_EMAIL) router.replace("/login");
+      else setReady(true);
     });
-
-    const { data: subscription } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        if (!session?.user || session.user.email !== OWNER_EMAIL) {
-          router.replace("/login");
-          return;
-        }
-        setAuthChecked(true);
-      }
-    );
-
-    return () => subscription.subscription.unsubscribe();
   }, [router]);
 
-  const getAccessToken = async (): Promise<string | null> => {
-    const { data } = await supabase.auth.getSession();
-    return data.session?.access_token ?? null;
+  const load = useCallback(
+    () =>
+      api("GET")
+        .then((d: Data) => {
+          setData(d);
+          setLoadError("");
+        })
+        .catch((e) => setLoadError(e instanceof Error ? e.message : "Could not load accounts")),
+    [],
+  );
+
+  useEffect(() => {
+    if (ready) load();
+  }, [ready, load]);
+
+  const run = async (label: string, fn: () => Promise<unknown>) => {
+    setBusy(label);
+    setError("");
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong");
+    } finally {
+      setBusy("");
+    }
   };
 
-  const saveSingleAccount = async () => {
-    if (!email || !password) return;
-    setSingleStatus("working");
-    setSingleResult(null);
+  const create = (forEmail = email) =>
+    run("Creating login", async () => {
+      const r = await api("POST", { action: "create", email: forEmail, password: password || undefined });
+      setCreated({
+        tone: "ok",
+        text: `Login created for ${r.email}.`,
+        password: r.password,
+        email: r.email,
+      });
+      setEmail("");
+      setPassword("");
+    });
 
-    const token = await getAccessToken();
-    if (!token) {
-      setSingleResult({ email, status: "error", detail: "No active session" });
-      setSingleStatus("idle");
-      return;
-    }
-
-    const result = await upsertAccount(email, password, token);
-    setSingleResult(result);
-    setSingleStatus("idle");
-  };
-
-  const resetEveryoneToDefault = async () => {
-    setBulkStatus("working");
-    setBulkLog([]);
-
-    const token = await getAccessToken();
-    if (!token) {
-      setBulkLog([{ email: "-", status: "error", detail: "No active session" }]);
-      setBulkStatus("idle");
-      return;
-    }
-
-    const { data, error } = await supabase
-      .from("students")
-      .select("email")
-      .not("email", "is", null);
-
-    if (error) {
-      setBulkLog([{ email: "-", status: "error", detail: error.message }]);
-      setBulkStatus("idle");
-      return;
-    }
-
-    const parentEmails = Array.from(
-      new Set((data ?? []).map((row) => row.email).filter((e): e is string => !!e))
-    );
-    const allEmails = Array.from(new Set([OWNER_EMAIL, ...parentEmails]));
-
-    const results: LogEntry[] = [];
-    for (const targetEmail of allEmails) {
-      const result = await upsertAccount(targetEmail, "password123", token);
-      results.push(result);
-      setBulkLog([...results]);
-    }
-
-    setBulkStatus("idle");
-  };
-
-  if (!authChecked) {
+  if (!ready) {
     return (
       <div className="stage">
         <div className="phone">
           <div className="phone-body">
-            <div className="card">
-              <p>Loading…</p>
-            </div>
+            <div className="card"><p>Loading…</p></div>
           </div>
         </div>
       </div>
@@ -161,83 +261,76 @@ export default function AdminAccountsPage() {
   return (
     <div className="stage">
       <div className="phone">
+        <CoachNav />
         <div className="phone-header">
           <div>
-            <h2>Manage Accounts</h2>
-            <div className="sub">Owner only — create or reset a login</div>
+            <h2>Accounts</h2>
+            <div className="sub">Who can log in, and which kids they see</div>
           </div>
         </div>
         <div className="phone-body">
+          {busy && <div className="acct-busy">{busy}…</div>}
+          {error && <div className="acct-notice error">{error}</div>}
+
           <div className="card">
-            <div className="kicker">Create or update one account</div>
+            <div className="kicker">Add a parent login</div>
             <input
+              className="acct-input"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="parent@example.com"
-              style={inputStyle}
+              autoComplete="off"
             />
             <input
+              className="acct-input"
               type="text"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password"
-              style={inputStyle}
+              placeholder="Password (leave empty to make one)"
+              autoComplete="off"
             />
-            <button
-              className="btn btn-coral btn-block"
-              onClick={saveSingleAccount}
-              disabled={singleStatus === "working" || !email || !password}
-            >
-              {singleStatus === "working" ? "Saving…" : "Save account"}
+            <button className="btn btn-coral btn-block" onClick={() => create()} disabled={!!busy || !email}>
+              Create login
             </button>
-            {singleResult && (
-              <p
-                style={{
-                  marginTop: "10px",
-                  fontSize: "13px",
-                  color:
-                    singleResult.status === "ok" ? "var(--green)" : "var(--red)",
-                }}
-              >
-                {singleResult.email}: {singleResult.detail}
-              </p>
-            )}
+            {created && <PasswordNotice n={created} onClose={() => setCreated(null)} />}
           </div>
 
-          <div className="card">
-            <div className="kicker">Bulk reset</div>
-            <p style={{ fontSize: "12.5px", color: "var(--slate)", marginBottom: "10px" }}>
-              Sets your account and every student&apos;s parent email (from the
-              students table) to the password <b>password123</b>. Use this once
-              to bootstrap logins, then change your own password.
-            </p>
-            <button
-              className="btn btn-outline btn-block"
-              onClick={resetEveryoneToDefault}
-              disabled={bulkStatus === "working"}
-            >
-              {bulkStatus === "working"
-                ? "Working…"
-                : "Set password123 for everyone"}
-            </button>
-            {bulkLog.length > 0 && (
-              <div style={{ marginTop: "10px" }}>
-                {bulkLog.map((entry, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      fontSize: "12.5px",
-                      color:
-                        entry.status === "ok" ? "var(--green)" : "var(--red)",
-                    }}
-                  >
-                    {entry.email}: {entry.detail}
+          {data && data.waiting.length > 0 && (
+            <div className="card">
+              <div className="kicker">Kids whose parent can&apos;t log in yet</div>
+              {data.waiting.map((k) => (
+                <div key={k.id} className="acct-waiting">
+                  <div style={{ minWidth: 0 }}>
+                    <strong>{k.name}</strong>
+                    <div className="acct-small">{k.email}</div>
                   </div>
-                ))}
+                  <button className="btn btn-sm btn-primary" disabled={!!busy} onClick={() => create(k.email ?? "")}>
+                    Create login
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {loadError && (
+            <div className="acct-notice error">
+              {loadError}{" "}
+              <button className="btn btn-sm acct-ghost" onClick={load}>Try again</button>
+            </div>
+          )}
+          {!data && !loadError && <div className="card"><p className="muted">Loading accounts…</p></div>}
+
+          {data && (
+            <>
+              <div className="acct-count">
+                {data.accounts.length} {data.accounts.length === 1 ? "login" : "logins"}
               </div>
-            )}
-          </div>
+              {data.accounts.map((a) => (
+                <AccountCard key={a.id} a={a} kids={data.kids} busy={!!busy} run={run} />
+              ))}
+            </>
+          )}
         </div>
       </div>
     </div>
