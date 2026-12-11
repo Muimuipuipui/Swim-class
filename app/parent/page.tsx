@@ -264,7 +264,7 @@ export default function ParentPage() {
 
                   <div className="card">
                     <div className="kicker">Attendance history</div>
-                    {!data || data.attendance.length === 0 ? (
+                    {!data?.attendance || data.attendance.length === 0 ? (
                       <p>No attendance recorded yet.</p>
                     ) : (
                       data.attendance.map((record) => (
@@ -282,7 +282,7 @@ export default function ParentPage() {
                     <div className="kicker">
                       {firstName(child.name)}&apos;s make-up credits
                     </div>
-                    {!data || data.credits.length === 0 ? (
+                    {!data?.credits || data.credits.length === 0 ? (
                       <p>
                         Earned automatically from a notified absence — up to
                         one a month, and each one is valid for two months.
