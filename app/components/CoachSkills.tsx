@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import VoiceButton from "./VoiceButton";
 import { levelName, fromDateKey, shortDate } from "../../lib/display";
 import { DONE, STAGES, stepTimeline, type SkillEvent, groupByPart, levelFor, nextLevel, nextStage, paceFor, PACE_LABEL, stageSummary } from "../../lib/skills";
 import StageMeter from "./StageMeter";
@@ -21,6 +22,8 @@ type Props = {
   history: SkillEvent[];
   lessonDates: string[];
   lessonNotes: Record<string, string>;
+  // The lesson day being logged ("YYYY-MM-DD").
+  today: string;
   onStepSkill: (skillId: string) => void;
   onSaveNote: (note: string) => void;
   onMoveUp: (nextCode: string) => void;
@@ -40,6 +43,7 @@ export default function CoachSkills({
   history,
   lessonDates,
   lessonNotes,
+  today,
   onStepSkill,
   onSaveNote,
   onMoveUp,
@@ -80,6 +84,11 @@ export default function CoachSkills({
     (a, b) => b.localeCompare(a)
   );
   const changesOn = (date: string) => levelEvents.filter((e) => e.date === date);
+
+  const movedToday = changesOn(today).map((e) => e.skillId);
+  // Skills moved today plus what to teach next, kept in curriculum order so nothing jumps while tapping.
+  const nextUp = new Set(todo.filter((s) => !movedToday.includes(s.id)).slice(0, SHOW_NEXT).map((s) => s.id));
+  const todayList = level.skills.filter((s) => movedToday.includes(s.id) || nextUp.has(s.id));
 
   const skillButton = (skill: (typeof level.skills)[number]) => {
     const stage = stageOf(skill.id);
@@ -129,14 +138,43 @@ export default function CoachSkills({
         </button>
       )}
 
-      <p className="skills-hint">Tap a skill to move it one step: with help → on own → 3 in a row → test standard.</p>
-
-      <Fold
-        title="Teach next"
-        summary={todo.length ? todo.slice(0, 2).map((s) => s.label).join(" · ") : "All skills at test standard"}
-      >
-        {todo.slice(0, SHOW_NEXT).map(skillButton)}
-      </Fold>
+      <div className="today-log">
+        <div className="today-log-head">
+          <span className="today-log-title">Today&apos;s lesson</span>
+          <span className={`pill ${movedToday.length ? "pill-sun" : "pill-slate"}`}>
+            {movedToday.length
+              ? `${movedToday.length} ${movedToday.length === 1 ? "skill" : "skills"} moved`
+              : "Nothing logged yet"}
+          </span>
+        </div>
+        <p className="skills-hint">Tap what you worked on. Each tap moves it one step.</p>
+        {todayList.map(skillButton)}
+        <div className="note-row">
+          <textarea
+            id={`note-${studentId}`}
+            aria-label="Note for parents"
+            className="note-box"
+            placeholder={`Note for parents: how did ${name} do today?`}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => draft.trim() !== note && onSaveNote(draft.trim())}
+          />
+          <VoiceButton
+            onText={(text) => {
+              const next = draft.trim() ? `${draft.trim()} ${text}` : text;
+              setDraft(next);
+              onSaveNote(next.trim());
+            }}
+          />
+        </div>
+        {draft.trim() !== note ? (
+          <button className="btn btn-primary btn-sm" onClick={() => onSaveNote(draft.trim())}>
+            Save note
+          </button>
+        ) : (
+          note && <span className="note-saved">✓ Note saved</span>
+        )}
+      </div>
 
       <Fold title={`All ${total} skills`} summary={stageSummary(level.skills, stageOf)}>
         {groupByPart(level.skills).map((g) => (
@@ -189,22 +227,6 @@ export default function CoachSkills({
         })}
       </Fold>
 
-      <Fold title="Note for parents" summary={note ? `“${note}”` : "No note yet"}>
-        <textarea
-          id={`note-${studentId}`}
-          aria-label="Note for parents"
-          className="note-box"
-          placeholder={`How did ${name} do today?`}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => draft !== note && onSaveNote(draft.trim())}
-        />
-        {draft.trim() !== note && (
-          <button className="btn btn-primary btn-sm" onClick={() => onSaveNote(draft.trim())}>
-            Save note
-          </button>
-        )}
-      </Fold>
     </div>
   );
 }

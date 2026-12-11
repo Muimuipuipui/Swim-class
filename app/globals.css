@@ -329,3 +329,15 @@ input, textarea{font-size:16px;}
 .hist-line{display:flex; justify-content:space-between; gap:10px; font-size:14px; font-weight:700; color:var(--ink); padding:5px 0;}
 .hist-step{color:var(--teal-ink); white-space:nowrap;}
 .hist-note{font-size:14px; color:var(--slate); font-weight:600; margin-top:6px;}
+
+/* ---------- coach: today's lesson log ---------- */
+.today-log{background:var(--surface); border:2px solid var(--teal-pale); border-radius:18px; padding:12px; display:flex; flex-direction:column; gap:8px;}
+.today-log-head{display:flex; align-items:center; justify-content:space-between; gap:8px;}
+.today-log-title{font-family:var(--font-display); font-weight:600; font-size:18px; color:var(--ink);}
+.today-log .skills-hint{margin:0;}
+.note-row{display:flex; gap:8px; align-items:flex-start;}
+.note-row .note-box{flex:1;}
+.voice-btn{flex-shrink:0; width:48px; height:48px; border-radius:50%; border:2px solid var(--teal); background:var(--white); font-size:20px; cursor:pointer; display:flex; align-items:center; justify-content:center; color:var(--teal-dark);}
+.voice-btn.on{background:var(--red); border-color:var(--red); color:#fff; animation:pulse 1.2s ease-in-out infinite;}
+@keyframes pulse{50%{transform:scale(1.08);}}
+.note-saved{font-size:13px; font-weight:800; color:var(--teal-ink);}
