@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import { OWNER_EMAIL } from "../../lib/auth";
+import Brand from "../components/Brand";
 
 type Mode = "signin" | "reset";
 
@@ -13,10 +14,10 @@ function destinationForEmail(email: string | null | undefined): string {
 
 const inputStyle = {
   width: "100%",
-  border: "1.5px solid var(--line)",
-  borderRadius: "8px",
-  padding: "10px 12px",
-  fontSize: "14px",
+  border: "2px solid var(--line)",
+  borderRadius: "14px",
+  padding: "12px 14px",
+  fontSize: "16px",
   fontFamily: "inherit",
   color: "var(--ink)",
   background: "#fff",
@@ -28,7 +29,9 @@ const linkButtonStyle = {
   background: "none",
   border: 0,
   color: "var(--blue)",
-  fontSize: "12.5px",
+  fontSize: "15px",
+  fontWeight: 700,
+  minHeight: "44px",
   cursor: "pointer",
   padding: 0,
 } as const;
@@ -97,8 +100,8 @@ export default function LoginPage() {
       <div className="phone">
         <div className="phone-header">
           <div>
-            <div className="brand-kicker">Swim Sparks</div>
-            <h2>{mode === "signin" ? "Log in" : "Set your password"}</h2>
+            <Brand />
+            <h2 style={{ marginTop: "18px" }}>{mode === "signin" ? "Log in" : "Set your password"}</h2>
             <div className="sub">
               {mode === "signin"
                 ? "Log in with your email and password"
