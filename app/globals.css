@@ -255,33 +255,10 @@ input, textarea{font-size:16px;}
 .stage-bars{display:inline-flex; gap:3px;}
 .stage-bars span{width:9px; height:14px; border-radius:4px; background:#D5E6E8; box-sizing:border-box;}
 .stage-bars span.on{background:var(--teal);}
-.stage-meter.s4 .stage-bars span.on{background:var(--sun);}
-/* Lesson change: small “was” row above “now”, so 3 filled → 4 filled reads without arrow wording. */
-.stage-delta{display:inline-flex; flex-direction:column; gap:3px; justify-content:center;}
-.stage-bars.before span{width:7px; height:8px; border-radius:3px; opacity:.55;}
-.stage-bars.before span.on{background:var(--teal);}
-.stage-meter.s4 .stage-bars.before span.on{background:var(--sun);}
-.stage-bars.after span{width:10px; height:16px; border-radius:4px;}
-/* Newly gained step: brighter stripe + soft pulse so the new bar stands out. */
-.stage-bars span.gain{
-  background:repeating-linear-gradient(-45deg, var(--teal) 0 2.5px, #c5f0f3 2.5px 5px);
-  animation:stage-gain-pulse .9s ease-out 1;
-}
-.stage-meter.s4 .stage-bars span.gain{
-  background:repeating-linear-gradient(-45deg, var(--sun) 0 2.5px, #fff3c4 2.5px 5px);
-}
-.stage-bars span.lost{
-  background:repeating-linear-gradient(-45deg, #f5b4b4 0 2.5px, #fff 2.5px 5px);
-  border:1.5px solid var(--red);
-}
-@keyframes stage-gain-pulse{
-  0%{transform:scaleY(.55); opacity:.35;}
-  70%{transform:scaleY(1.08); opacity:1;}
-  100%{transform:scaleY(1); opacity:1;}
-}
-@media (prefers-reduced-motion:reduce){
-  .stage-bars span.gain{animation:none;}
-}
+.stage-meter.s4:not(.delta-up):not(.delta-down) .stage-bars span.on{background:var(--sun);}
+/* Lesson change: plain solids only — yellow = new this lesson, pale red = lost. */
+.stage-bars span.gain{background:var(--sun);}
+.stage-bars span.lost{background:var(--red-pale); border:1.5px solid var(--red);}
 .stage-label{font-size:12.5px; font-weight:800; color:var(--teal-ink); white-space:nowrap; min-width:78px;}
 .stage-meter.s0 .stage-label{color:var(--slate);}
 .stage-pill{display:inline-flex; border-radius:99px; padding:4px 10px; background:var(--white);}

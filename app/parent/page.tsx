@@ -531,7 +531,7 @@ export default function ParentPage() {
                       <p className="muted">No lessons recorded yet.</p>
                     ) : (
                       <>
-                        <p className="hint">Tap a lesson to see skill bars. A small row is where they were; the bigger striped bar is new this lesson.</p>
+                        <p className="hint">Tap a lesson to see skill changes. A yellow bar is new this lesson.</p>
                         {visibleLessons.map((record) => {
                           const isOpen = openLesson === record.date;
                           const learned = hasHistory ? lessonChanges(record.date) : skillsLearnedOn(record.date).map((sk) => sk);
