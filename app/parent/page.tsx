@@ -317,8 +317,8 @@ export default function ParentPage() {
   };
   const skillToggle = (key: string) => (open: boolean) =>
     setOpenSkill((prev) => (open ? key : prev === key ? null : prev));
-  const lastPresent = attendance.find((a) => a.status === "present");
-  const lastLessonDate = lastNote?.date ?? lastPresent?.date;
+  // A lesson is a day with an attendance mark. A note on an unmarked day is not one.
+  const lastLessonDate = attendance[0]?.date ?? null;
   const learnedLastLesson =
     level && lastLessonDate ? skillsLearnedOn(lastLessonDate) : [];
   const lastChanges = lastLessonDate && hasHistory ? lessonChanges(lastLessonDate) : [];
