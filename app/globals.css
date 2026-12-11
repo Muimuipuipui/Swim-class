@@ -14,6 +14,8 @@
   --sun-ink:#6B4700;       /* text on sun / sun-pale */
   --red:#B93B3B;
   --red-pale:#FBE7E5;
+  --go:#1FA971;            /* grew / moved up — clear “good” green */
+  --go-pale:#E4F8EE;
   --ink:#13343B;
   --slate:#3D6A70;         /* secondary text */
   --line:#D5E6E8;
@@ -256,14 +258,15 @@ input, textarea{font-size:16px;}
 .stage-bars span{width:9px; height:14px; border-radius:4px; background:#D5E6E8; box-sizing:border-box;}
 .stage-bars span.on{background:var(--teal);}
 .stage-meter.s4:not(.delta-up):not(.delta-down) .stage-bars span.on{background:var(--sun);}
-/* Lesson change: plain solids only — yellow = new this lesson, pale red = lost. */
-.stage-bars span.gain{background:var(--sun);}
+/* Lesson change: green = grew, red = went back. No legend needed. */
+.stage-bars span.gain{background:var(--go);}
 .stage-bars span.lost{background:var(--red-pale); border:1.5px solid var(--red);}
 .stage-label{font-size:12.5px; font-weight:800; color:var(--teal-ink); white-space:nowrap; min-width:78px;}
 .stage-meter.s0 .stage-label{color:var(--slate);}
 .stage-pill{display:inline-flex; border-radius:99px; padding:4px 10px; background:var(--white);}
 .stage-pill .stage-label{min-width:0;}
-.stage-pill.fresh{background:var(--sun-pale);}
+.stage-pill.fresh{background:var(--go-pale);}
+.stage-pill.fresh .stage-label{color:#0F6B45;}
 .skill-btn{justify-content:space-between;}
 .skill-btn-label{flex:1;}
 .skill-btn.stage-4{border-color:var(--sun);}
