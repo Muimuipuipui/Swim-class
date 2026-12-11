@@ -9,7 +9,7 @@ import { levelName, toDateKey, longDate, recentHistoryStart } from "../lib/displ
 import { LESSON_NOTE_MAX_LENGTH } from "../lib/notes";
 import { loadStudents, type Student } from "../lib/roster";
 import CoachSkills from "./components/CoachSkills";
-import { DONE, nextStage, type SkillEvent } from "../lib/skills";
+import { DONE, latestMark, stageBefore, type SkillEvent } from "../lib/skills";
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
@@ -258,83 +258,90 @@ export default function Home() {
     return (presentDates[studentId] ?? []).filter((d) => d >= startedOn && d < todayKey).length;
   };
 
-  // One tap moves a skill one step: With help → On own → 3 in a row → Test standard → (clear).
-  const stepSkill = (studentId: string, skillId: string) => {
-    const stage = nextStage(ticks[studentId]?.get(skillId) ?? 0);
+  // Log one step for the open lesson only. Going back to the step they were already
+  // on removes that day's mark, so an earlier lesson is not rewritten.
+  const setSkill = (studentId: string, skillId: string, stage: number) => {
     const date = toDateKey(selectedDate);
     const prevHistory = history[studentId] ?? [];
     const prevTicks = ticks[studentId] ?? new Map();
+    const before = stageBefore(prevHistory, skillId, date);
+    const nextEvents = prevHistory.filter((e) => !(e.skillId === skillId && e.date === date));
+    if (stage !== before) nextEvents.push({ skillId, date, stage });
+    nextEvents.sort((a, b) => a.date.localeCompare(b.date));
+    const latest = latestMark(nextEvents, skillId);
     const historyKey = `hist:${studentId}:${skillId}`;
-    const tickKey = `tick:${studentId}:${skillId}`;
-    const historyGen = nextGen(historyKey);
-    const tickGen = nextGen(tickKey);
+    const gen = nextGen(historyKey);
     const skillError = "That skill didn't save. Check your connection and try again.";
+    const revert = () => {
+      setHistory((prev) => ({ ...prev, [studentId]: prevHistory }));
+      setTicks((prev) => ({ ...prev, [studentId]: prevTicks }));
+      setSaveError(skillError);
+    };
     setSaveError(null);
-    setHistory((prev) => {
-      const list = (prev[studentId] ?? []).filter((e) => !(e.skillId === skillId && e.date === date));
-      list.push({ skillId, date, stage });
-      list.sort((a, b) => a.date.localeCompare(b.date));
-      return { ...prev, [studentId]: list };
-    });
+    setHistory((prev) => ({ ...prev, [studentId]: nextEvents }));
     setTicks((prev) => {
       const map = new Map(prev[studentId] ?? []);
-      if (stage === 0) map.delete(skillId);
-      else map.set(skillId, stage);
+      if (!latest || latest.stage === 0) map.delete(skillId);
+      else map.set(skillId, latest.stage);
       return { ...prev, [studentId]: map };
     });
 
-    void supabase
-      .from("skill_history")
-      .upsert(
-        { student_id: studentId, skill_id: skillId, on_date: date, stage },
-        { onConflict: "student_id,skill_id,on_date" }
-      )
-      .select("student_id")
-      .then(({ data, error }) => {
-        if (!isCurrent(historyKey, historyGen)) return;
-        if (error || !data?.length) {
-          console.error("Failed to save skill history:", error);
-          setHistory((prev) => ({ ...prev, [studentId]: prevHistory }));
-          setSaveError(skillError);
-        }
-      });
-
-    const saveTicks = (withStage: boolean) => {
-      if (stage === 0) {
-        return supabase
-          .from("skill_ticks")
+    const removing = stage === before;
+    const historyWrite = removing
+      ? supabase
+          .from("skill_history")
           .delete()
-          .eq("student_id", studentId)
-          .eq("skill_id", skillId)
+          .match({ student_id: studentId, skill_id: skillId, on_date: date })
+          .select("student_id")
+      : supabase
+          .from("skill_history")
+          .upsert(
+            { student_id: studentId, skill_id: skillId, on_date: date, stage },
+            { onConflict: "student_id,skill_id,on_date" }
+          )
           .select("student_id");
+
+    void historyWrite.then(async ({ data, error }) => {
+      if (!isCurrent(historyKey, gen)) return;
+      if (error || (!removing && !data?.length)) {
+        console.error("Failed to save skill history:", error);
+        revert();
+        return;
       }
-      if (!withStage) {
+      const saveTicks = (withStage: boolean) => {
+        if (!latest || latest.stage === 0) {
+          return supabase
+            .from("skill_ticks")
+            .delete()
+            .eq("student_id", studentId)
+            .eq("skill_id", skillId)
+            .select("student_id");
+        }
+        if (!withStage) {
+          return supabase
+            .from("skill_ticks")
+            .upsert(
+              { student_id: studentId, skill_id: skillId, achieved_on: latest.date },
+              { onConflict: "student_id,skill_id" }
+            )
+            .select("student_id");
+        }
         return supabase
           .from("skill_ticks")
           .upsert(
-            { student_id: studentId, skill_id: skillId, achieved_on: date },
+            { student_id: studentId, skill_id: skillId, stage: latest.stage, achieved_on: latest.date },
             { onConflict: "student_id,skill_id" }
           )
           .select("student_id");
-      }
-      return supabase
-        .from("skill_ticks")
-        .upsert(
-          { student_id: studentId, skill_id: skillId, stage, achieved_on: date },
-          { onConflict: "student_id,skill_id" }
-        )
-        .select("student_id");
-    };
-
-    void saveTicks(true).then(async ({ data, error }) => {
-      let saved = { data, error };
+      };
+      let saved = await saveTicks(true);
       // Database without the stage column yet: only "Done" can be saved.
-      if (error && stage === DONE) saved = await saveTicks(false);
-      if (!isCurrent(tickKey, tickGen)) return;
-      if (saved.error || !saved.data?.length) {
+      if (saved.error && latest?.stage === DONE) saved = await saveTicks(false);
+      if (!isCurrent(historyKey, gen)) return;
+      const clearing = !latest || latest.stage === 0;
+      if (saved.error || (!clearing && !saved.data?.length)) {
         console.error("Failed to save skill:", saved.error);
-        setTicks((prev) => ({ ...prev, [studentId]: prevTicks }));
-        setSaveError(skillError);
+        revert();
       }
     });
   };
@@ -744,7 +751,7 @@ export default function Home() {
                                   lessonNotes={allNotes[student.id] ?? {}}
                                   today={toDateKey(selectedDate)}
                                   parentEmail={parentEmails[student.id] ?? ""}
-                                  onStepSkill={(skillId) => stepSkill(student.id, skillId)}
+                                  onSetSkill={(skillId, stage) => setSkill(student.id, skillId, stage)}
                                   onSaveNote={(note) => saveNote(student.id, note)}
                                   onMoveUp={(nextCode) => moveUp(student.id, nextCode)}
                                 />

@@ -9,7 +9,7 @@ import Brand from "../components/Brand";
 import SkillRow from "../components/SkillRow";
 import Section from "../components/Section";
 import Fold from "../components/Fold";
-import { DONE, groupByPart, levelFor, stageSummary } from "../../lib/skills";
+import { DONE, changeOnDate, groupByPart, levelFor, stageSummary, type SkillEvent } from "../../lib/skills";
 import {
   levelName,
   nextLessonDate,
@@ -49,6 +49,7 @@ type StudentData = {
   attendance?: AttendanceRecord[];
   ticks?: TickRecord[];
   notes?: NoteRecord[];
+  history?: SkillEvent[];
 };
 
 function monthYear(dateKey: string): string {
@@ -157,7 +158,7 @@ export default function ParentPage() {
     const ids = students.map((student) => student.id);
 
     const load = async () => {
-      const [attendanceRes, notesRes, ticksWithStage] = await Promise.all([
+      const [attendanceRes, notesRes, ticksWithStage, historyRes] = await Promise.all([
         supabase
           .from("attendance")
           .select("student_id, date, status")
@@ -172,6 +173,11 @@ export default function ParentPage() {
           .from("skill_ticks")
           .select("student_id, skill_id, achieved_on, stage")
           .in("student_id", ids),
+        supabase
+          .from("skill_history")
+          .select("student_id, skill_id, on_date, stage")
+          .in("student_id", ids)
+          .order("on_date"),
       ]);
 
       let tickRows: Array<TickRecord & { student_id: string }> = [];
@@ -190,6 +196,7 @@ export default function ParentPage() {
       if (cancelled) return;
       if (attendanceRes.error) console.error("Failed to load attendance history:", attendanceRes.error);
       if (notesRes.error) console.error("Failed to load notes:", notesRes.error);
+      if (historyRes.error) console.error("Failed to load skill history:", historyRes.error);
 
       const next: Record<string, StudentData> = {};
       for (const id of ids) {
@@ -209,12 +216,22 @@ export default function ParentPage() {
           next[row.student_id]?.notes?.push({ date: row.date, note: row.note });
         }
       }
-      for (const row of tickRows) {
-        next[row.student_id]?.ticks?.push({
-          skill_id: row.skill_id,
-          achieved_on: row.achieved_on,
-          stage: row.stage,
-        });
+        for (const row of tickRows) {
+          next[row.student_id]?.ticks?.push({
+            skill_id: row.skill_id,
+            achieved_on: row.achieved_on,
+            stage: row.stage,
+          });
+        }
+      if (!historyRes.error) {
+        for (const row of historyRes.data ?? []) {
+          (next[row.student_id].history ??= []).push({
+            skillId: row.skill_id,
+            date: row.on_date,
+            stage: row.stage,
+          });
+        }
+        for (const id of ids) next[id].history ??= [];
       }
       setStudentData(next);
     };
@@ -279,16 +296,32 @@ export default function ParentPage() {
           tickById.get(sk.id)?.achieved_on === date
         )
       : [];
+  const historyEvents = data?.history ?? [];
+  const hasHistory = data?.history !== undefined && historyEvents.length > 0;
+  const lessonChanges = (date: string) =>
+    level
+      ? level.skills.flatMap((sk) => {
+          const change = changeOnDate(historyEvents, sk.id, date);
+          return change && change.from !== change.to ? [{ skill: sk, change }] : [];
+        })
+      : [];
+  const changeSummary = (date: string) => {
+    if (!hasHistory) {
+      const count = skillsLearnedOn(date).length;
+      return count ? `${count} progressed` : "";
+    }
+    const changes = lessonChanges(date);
+    const up = changes.filter((c) => c.change.to > c.change.from).length;
+    const down = changes.filter((c) => c.change.to < c.change.from).length;
+    return [up ? `${up} moved up` : "", down ? `${down} went back` : ""].filter(Boolean).join(" · ");
+  };
   const skillToggle = (key: string) => (open: boolean) =>
     setOpenSkill((prev) => (open ? key : prev === key ? null : prev));
   const lastPresent = attendance.find((a) => a.status === "present");
   const lastLessonDate = lastNote?.date ?? lastPresent?.date;
   const learnedLastLesson =
-    level && lastLessonDate
-      ? level.skills.filter((sk) =>
-          tickById.get(sk.id)?.achieved_on === lastLessonDate
-        )
-      : [];
+    level && lastLessonDate ? skillsLearnedOn(lastLessonDate) : [];
+  const lastChanges = lastLessonDate && hasHistory ? lessonChanges(lastLessonDate) : [];
 
   return (
     <div className="stage">
@@ -390,11 +423,13 @@ export default function ParentPage() {
                     <Section
                       title="Last lesson"
                       summary={`${shortDate(fromDateKey(lastLessonDate))}${
-                        learnedLastLesson.length
-                          ? ` · ${learnedLastLesson.length} ${learnedLastLesson.length === 1 ? "skill" : "skills"} moved forward`
-                          : lastNote && lastNote.date === lastLessonDate
-                            ? " · note from the coach"
-                            : ""
+                        changeSummary(lastLessonDate)
+                          ? ` · ${changeSummary(lastLessonDate)}`
+                          : hasHistory
+                            ? " · stayed the same"
+                            : lastNote && lastNote.date === lastLessonDate
+                              ? " · note from the coach"
+                              : ""
                       }`}
                       open={openSections.has("last")}
                       onToggle={() => toggleSection("last")}
@@ -402,7 +437,25 @@ export default function ParentPage() {
                       {lastNote && lastNote.date === lastLessonDate && (
                         <p className="note-text">{lastNote.note}</p>
                       )}
-                      {learnedLastLesson.length > 0 && (
+                      {hasHistory ? (
+                        <div style={{ marginTop: "8px" }}>
+                          {lastChanges.map(({ skill, change }) => (
+                            <SkillRow
+                              key={skill.id}
+                              skill={skill}
+                              stage={change.to}
+                              change={change}
+                              open={openSkill === `last:${skill.id}`}
+                              onOpen={skillToggle(`last:${skill.id}`)}
+                            />
+                          ))}
+                          <p className="hint">
+                            {lastChanges.length
+                              ? "Other skills stayed the same."
+                              : "No skills changed this lesson. They stayed where they were."}
+                          </p>
+                        </div>
+                      ) : learnedLastLesson.length > 0 && (
                         <div style={{ marginTop: "8px" }}>
                           {learnedLastLesson.map((sk) => (
                             <SkillRow
@@ -416,7 +469,7 @@ export default function ParentPage() {
                           ))}
                         </div>
                       )}
-                      {!lastNote && learnedLastLesson.length === 0 && (
+                      {!lastNote && !hasHistory && learnedLastLesson.length === 0 && (
                         <p className="muted">
                           {firstName(child.name)} swam with the coach. Notes from
                           lessons will show here.
@@ -478,10 +531,10 @@ export default function ParentPage() {
                       <p className="muted">No lessons recorded yet.</p>
                     ) : (
                       <>
-                        <p className="hint">Tap a lesson to see what was learned.</p>
+                        <p className="hint">Tap a lesson to see what moved up, what went back, and what stayed the same.</p>
                         {visibleLessons.map((record) => {
                           const isOpen = openLesson === record.date;
-                          const learned = skillsLearnedOn(record.date);
+                          const learned = hasHistory ? lessonChanges(record.date) : skillsLearnedOn(record.date).map((sk) => sk);
                           const note = noteByDate.get(record.date);
                           const swam = record.status === "present";
                           return (
@@ -493,9 +546,9 @@ export default function ParentPage() {
                               >
                                 <span>{shortDate(fromDateKey(record.date))}</span>
                                 <span className="right">
-                                  {learned.length > 0 && (
+                                  {changeSummary(record.date) && (
                                     <span className="pill pill-sun">
-                                      {learned.length} progressed
+                                      {changeSummary(record.date)}
                                     </span>
                                   )}
                                   <span className={swam ? "pill pill-green" : "pill pill-slate"}>
@@ -507,17 +560,35 @@ export default function ParentPage() {
                               {isOpen && (
                                 <div className="lesson-detail">
                                   {note && <p className="note-text">{note}</p>}
-                                  {learned.map((sk) => (
-                                    <SkillRow
-                                      key={sk.id}
-                                      skill={sk}
-                                      stage={stageOf(sk.id)}
-                                      fresh
-                                      open={openSkill === `lesson:${record.date}:${sk.id}`}
-                                      onOpen={skillToggle(`lesson:${record.date}:${sk.id}`)}
-                                    />
-                                  ))}
-                                  {!note && learned.length === 0 && (
+                                  {hasHistory
+                                    ? lessonChanges(record.date).map(({ skill, change }) => (
+                                        <SkillRow
+                                          key={skill.id}
+                                          skill={skill}
+                                          stage={change.to}
+                                          change={change}
+                                          open={openSkill === `lesson:${record.date}:${skill.id}`}
+                                          onOpen={skillToggle(`lesson:${record.date}:${skill.id}`)}
+                                        />
+                                      ))
+                                    : skillsLearnedOn(record.date).map((sk) => (
+                                        <SkillRow
+                                          key={sk.id}
+                                          skill={sk}
+                                          stage={stageOf(sk.id)}
+                                          fresh
+                                          open={openSkill === `lesson:${record.date}:${sk.id}`}
+                                          onOpen={skillToggle(`lesson:${record.date}:${sk.id}`)}
+                                        />
+                                      ))}
+                                  {hasHistory && swam && (
+                                    <p className="hint">
+                                      {lessonChanges(record.date).length
+                                        ? "Other skills stayed the same."
+                                        : "No skills changed this lesson. They stayed where they were."}
+                                    </p>
+                                  )}
+                                  {!note && !hasHistory && learned.length === 0 && (
                                     <p className="muted">
                                       {swam
                                         ? "No notes or new skills were recorded for this lesson."

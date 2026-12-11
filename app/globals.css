@@ -320,6 +320,23 @@ input, textarea{font-size:16px;}
 
 /* ---------- coach: skill dates and lesson history ---------- */
 .skill-dates{display:block; font-size:12px; font-weight:700; color:var(--slate); margin-top:3px; line-height:1.35;}
+.skill-status{cursor:default;}
+.skill-change{display:block; font-size:12px; font-weight:800; margin-top:2px; line-height:1.3;}
+.skill-change.up{color:var(--teal-ink);}
+.skill-change.down{color:var(--red);}
+.stage-pill.down{background:var(--red-pale);}
+.lesson-skill{border:2px solid var(--line); background:var(--white); border-radius:16px; padding:10px 12px; display:flex; flex-direction:column; gap:6px;}
+.lesson-skill.up{border-color:var(--teal);}
+.lesson-skill.down{border-color:var(--red);}
+.lesson-skill-top{display:flex; align-items:flex-start; justify-content:space-between; gap:10px;}
+.lesson-skill-name{font-weight:800; font-size:15px; line-height:1.3;}
+.lesson-skill-before{font-size:12px; font-weight:700; color:var(--slate);}
+.lesson-skill-now{font-size:13px; font-weight:800;}
+.lesson-skill-now.up{color:var(--teal-ink);}
+.lesson-skill-now.down{color:var(--red);}
+.step-row{display:flex; gap:8px;}
+.step-row .btn{flex:1;}
+.step-row .btn:disabled{opacity:.4; cursor:default;}
 .hist-lesson{border-top:1px solid var(--line);}
 .hist-lesson:first-child{border-top:0;}
 .hist-head{width:100%; display:flex; align-items:center; gap:8px; background:none; border:0; font:inherit; font-weight:800; color:var(--ink); padding:12px 2px; min-height:48px; cursor:pointer; text-align:left;}
@@ -327,7 +344,9 @@ input, textarea{font-size:16px;}
 .hist-head .chev{color:var(--teal-dark);}
 .hist-body{padding:0 2px 12px;}
 .hist-line{display:flex; justify-content:space-between; gap:10px; font-size:14px; font-weight:700; color:var(--ink); padding:5px 0;}
-.hist-step{color:var(--teal-ink); white-space:nowrap;}
+.hist-step{color:var(--teal-ink); text-align:right; font-size:12px; line-height:1.35;}
+.hist-step.down{color:var(--red);}
+.hist-step.up{color:var(--teal-ink);}
 .hist-note{font-size:14px; color:var(--slate); font-weight:600; margin-top:6px;}
 
 /* ---------- coach: today's lesson log ---------- */

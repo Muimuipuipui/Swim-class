@@ -4,7 +4,8 @@ import { useState } from "react";
 import VoiceButton from "./VoiceButton";
 import { BUSINESS_NAME } from "../../lib/brand";
 import { levelName, fromDateKey, shortDate } from "../../lib/display";
-import { DONE, STAGES, stepTimeline, type SkillEvent, groupByPart, levelFor, nextLevel, nextStage, paceFor, PACE_LABEL, stageSummary } from "../../lib/skills";
+import { DONE, STAGES, changeOnDate, changePhrase, changeWord, stageBefore, stageOn, type SkillEvent, groupByPart, levelFor, nextLevel, paceFor, PACE_LABEL, stageSummary } from "../../lib/skills";
+import { toDateKey } from "../../lib/display";
 import { LESSON_NOTE_MAX_LENGTH } from "../../lib/notes";
 import StageMeter from "./StageMeter";
 import Fold from "./Fold";
@@ -27,7 +28,7 @@ type Props = {
   // The lesson day being logged ("YYYY-MM-DD").
   today: string;
   parentEmail: string;
-  onStepSkill: (skillId: string) => void;
+  onSetSkill: (skillId: string, stage: number) => void;
   onSaveNote: (note: string) => void;
   onMoveUp: (nextCode: string) => void;
 };
@@ -48,7 +49,7 @@ export default function CoachSkills({
   lessonNotes,
   today,
   parentEmail,
-  onStepSkill,
+  onSetSkill,
   onSaveNote,
   onMoveUp,
 }: Props) {
@@ -75,11 +76,7 @@ export default function CoachSkills({
     .filter((s) => stageOf(s.id) < DONE)
     .sort((a, b) => stageOf(b.id) - stageOf(a.id));
   const day = (key: string) => fromDateKey(key).toLocaleDateString("en-SG", { day: "numeric", month: "short" });
-  // "With help 28 Nov · On own 5 Dec": when each step was reached.
-  const timeline = (skillId: string) =>
-    stepTimeline(history, skillId)
-      .map((t) => `${STAGES[t.stage]} ${day(t.date)}`)
-      .join(" · ");
+  const lessonTitle = today === toDateKey(new Date()) ? "Today's lesson" : `${day(today)} lesson`;
 
   // Lesson history: every day swum or with a skill change, newest first.
   const skillName = new Map(level.skills.map((s) => [s.id, s.label]));
@@ -89,7 +86,13 @@ export default function CoachSkills({
   );
   const changesOn = (date: string) => levelEvents.filter((e) => e.date === date);
 
-  const movedToday = changesOn(today).map((e) => e.skillId);
+  const dayChanges = level.skills.flatMap((skill) => {
+    const change = changeOnDate(history, skill.id, today);
+    return change && change.from !== change.to ? [change] : [];
+  });
+  const movedUp = dayChanges.filter((c) => c.to > c.from).length;
+  const wentBack = dayChanges.filter((c) => c.to < c.from).length;
+  const movedToday = dayChanges.map((c) => c.skillId);
   // Skills moved today plus what to teach next, kept in curriculum order so nothing jumps while tapping.
   const nextUp = new Set(todo.filter((s) => !movedToday.includes(s.id)).slice(0, SHOW_NEXT).map((s) => s.id));
   const todayList = level.skills.filter((s) => movedToday.includes(s.id) || nextUp.has(s.id));
@@ -97,8 +100,8 @@ export default function CoachSkills({
   // The message parents get: what moved today, the note, and a link to see more.
   const summary = () => {
     const lines = [`Hi! ${name}'s swim lesson today (${shortDate(fromDateKey(today))}):`];
-    for (const c of changesOn(today)) {
-      if (c.stage > 0) lines.push(`• ${skillName.get(c.skillId)}: now ${STAGES[c.stage].toLowerCase()}`);
+    for (const c of dayChanges) {
+      lines.push(`• ${skillName.get(c.skillId)}: ${changePhrase(c.from, c.to)} (${changeWord(c.from, c.to).toLowerCase()})`);
     }
     if (lines.length === 1) lines.push("• Practised the skills we're working on.");
     const said = (draft.trim() || note).trim();
@@ -109,21 +112,69 @@ export default function CoachSkills({
   };
   const subject = `${name}'s swim lesson, ${shortDate(fromDateKey(today))}`;
 
-  const skillButton = (skill: (typeof level.skills)[number]) => {
-    const stage = stageOf(skill.id);
+  const statusLine = (skillId: string) => {
+    const events = history
+      .filter((e) => e.skillId === skillId)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    if (!events.length) return "";
+    const latest = events[events.length - 1];
+    const higher = [...events].reverse().find((e) => e.date < latest.date && e.stage > latest.stage);
+    if (higher) return `Was ${STAGES[higher.stage].toLowerCase()} · now ${STAGES[latest.stage].toLowerCase()} since ${day(latest.date)}`;
+    return `${STAGES[latest.stage]} since ${day(latest.date)}`;
+  };
+
+  // Logging only touches the open lesson. The full list is where they are now.
+  const lessonSkill = (skill: (typeof level.skills)[number]) => {
+    const prior = stageBefore(history, skill.id, today);
+    const logged = stageOn(history, skill.id, today);
+    const now = logged ?? prior;
+    const changed = logged !== null && logged !== prior;
+    const direction = changed ? (logged > prior ? "up" : "down") : "";
     return (
-      <button
-        key={skill.id}
-        className={`skill-btn stage-${stage}`}
-        onClick={() => onStepSkill(skill.id)}
-        aria-label={`${skill.label}: ${STAGES[stage]}. Tap for ${STAGES[nextStage(stage)]}.`}
-      >
+      <div key={skill.id} className={`lesson-skill${direction ? ` ${direction}` : ""}`}>
+        <div className="lesson-skill-top">
+          <span className="lesson-skill-name">{skill.label}</span>
+          <StageMeter stage={now} label />
+        </div>
+        <p className="lesson-skill-before">Before this lesson: {STAGES[prior]}</p>
+        {changed && (
+          <p className={`lesson-skill-now ${direction}`}>
+            This lesson: {changePhrase(prior, logged)} · {changeWord(prior, logged)}
+          </p>
+        )}
+        <div className="step-row">
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={now <= 0}
+            onClick={() => onSetSkill(skill.id, now - 1)}
+          >
+            Went back
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={now >= DONE}
+            onClick={() => onSetSkill(skill.id, now + 1)}
+          >
+            Moved up
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const skillStatus = (skill: (typeof level.skills)[number]) => {
+    const stage = stageOf(skill.id);
+    const line = statusLine(skill.id);
+    return (
+      <div key={skill.id} className={`skill-btn skill-status stage-${stage}`}>
         <span className="skill-btn-label">
           {skill.label}
-          {timeline(skill.id) && <span className="skill-dates">{timeline(skill.id)}</span>}
+          {line && <span className="skill-dates">{line}</span>}
         </span>
         <StageMeter stage={stage} label />
-      </button>
+      </div>
     );
   };
 
@@ -159,15 +210,15 @@ export default function CoachSkills({
 
       <div className="today-log">
         <div className="today-log-head">
-          <span className="today-log-title">Today&apos;s lesson</span>
-          <span className={`pill ${movedToday.length ? "pill-sun" : "pill-slate"}`}>
-            {movedToday.length
-              ? `${movedToday.length} ${movedToday.length === 1 ? "skill" : "skills"} moved`
+          <span className="today-log-title">{lessonTitle}</span>
+          <span className={`pill ${dayChanges.length ? "pill-sun" : "pill-slate"}`}>
+            {dayChanges.length
+              ? [movedUp ? `${movedUp} up` : "", wentBack ? `${wentBack} back` : ""].filter(Boolean).join(" · ")
               : "Nothing logged yet"}
           </span>
         </div>
-        <p className="skills-hint">Tap what you worked on. Each tap moves it one step.</p>
-        {todayList.map(skillButton)}
+        <p className="skills-hint">Moved up and Went back change only this lesson. Earlier lessons stay as they were.</p>
+        {todayList.map(lessonSkill)}
         <div className="note-row">
           <textarea
             id={`note-${studentId}`}
@@ -215,9 +266,10 @@ export default function CoachSkills({
       </div>
 
       <Fold title={`All ${total} skills`} summary={stageSummary(level.skills, stageOf)}>
+        <p className="skills-hint">Where they are now. Log a change in the lesson above. That does not edit an earlier lesson.</p>
         {groupByPart(level.skills).map((g) => (
           <Fold key={g.part} title={g.part} summary={stageSummary(g.skills, stageOf)}>
-            {g.skills.map(skillButton)}
+            {g.skills.map(skillStatus)}
           </Fold>
         ))}
       </Fold>
@@ -251,12 +303,20 @@ export default function CoachSkills({
               {isOpen && (
                 <div className="hist-body">
                   {changes.length === 0 && <p className="muted">No skill steps saved this lesson.</p>}
-                  {changes.map((c) => (
-                    <div key={c.skillId} className="hist-line">
-                      <span>{skillName.get(c.skillId)}</span>
-                      <span className="hist-step">{c.stage === 0 ? "Cleared" : STAGES[c.stage]}</span>
-                    </div>
-                  ))}
+                  {changes.map((c) => {
+                    const change = changeOnDate(history, c.skillId, date);
+                    const from = change?.from ?? 0;
+                    const to = change?.to ?? c.stage;
+                    const direction = to > from ? "up" : to < from ? "down" : "";
+                    return (
+                      <div key={c.skillId} className="hist-line">
+                        <span>{skillName.get(c.skillId)}</span>
+                        <span className={`hist-step${direction ? ` ${direction}` : ""}`}>
+                          {from === to ? STAGES[to] : `${changePhrase(from, to)} · ${changeWord(from, to)}`}
+                        </span>
+                      </div>
+                    );
+                  })}
                   {lessonNotes[date] && <p className="hist-note">“{lessonNotes[date]}”</p>}
                 </div>
               )}
