@@ -3,13 +3,13 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
-import { OWNER_EMAIL } from "../../lib/auth";
+import { isOwnerEmail } from "../../lib/auth";
 import Brand from "../components/Brand";
 
 type Mode = "signin" | "reset";
 
 function destinationForEmail(email: string | null | undefined): string {
-  return email === OWNER_EMAIL ? "/" : "/parent";
+  return isOwnerEmail(email) ? "/" : "/parent";
 }
 
 const inputStyle = {

@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import CoachNav from "../components/CoachNav";
-import { STUDENTS } from "../data";
+import { loadStudents, type Student } from "../../lib/roster";
 import { supabase } from "../../lib/supabase";
-import { OWNER_EMAIL } from "../../lib/auth";
+import { isOwnerEmail } from "../../lib/auth";
 import { levelName, toDateKey, fromDateKey } from "../../lib/display";
 
 type Status = "present" | "not_present";
@@ -46,9 +46,12 @@ function nextStatus(s: Status | undefined): Status | undefined {
 export default function AttendancePage() {
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [rosterStatus, setRosterStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [rosterNonce, setRosterNonce] = useState(0);
   // date key -> status, per student
   const [marks, setMarks] = useState<Record<string, Record<string, Status>>>({});
-  const [loaded, setLoaded] = useState(false);
+  const [loadedRange, setLoadedRange] = useState("");
   const [error, setError] = useState<string | null>(null);
   const today = useMemo(() => startOfDay(new Date()), []);
   // Monday of the right-most (newest) week shown.
@@ -56,7 +59,7 @@ export default function AttendancePage() {
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
-      if (!data.user || data.user.email !== OWNER_EMAIL) {
+      if (!data.user || !isOwnerEmail(data.user.email)) {
         router.replace("/login");
         return;
       }
@@ -64,31 +67,65 @@ export default function AttendancePage() {
     });
   }, [router]);
 
-  // Reads every attendance row and hands back date -> status per student.
+  const range = useMemo(() => {
+    const start = addDays(lastMonday, -(WEEKS_SHOWN - 1) * 7);
+    return { start: toDateKey(start), end: toDateKey(addDays(lastMonday, 6)) };
+  }, [lastMonday]);
+
+  const rangeKey = `${range.start}:${range.end}`;
+  const marksReady = loadedRange === rangeKey;
+
+  // Only the weeks on screen. Paging loads that window again.
   const fetchMarks = useCallback(async () => {
+    const key = `${range.start}:${range.end}`;
     const { data, error: loadError } = await supabase
       .from("attendance")
-      .select("student_id, date, status");
-    if (loadError) return null;
+      .select("student_id, date, status")
+      .gte("date", range.start)
+      .lte("date", range.end);
+    if (loadError) return { key, marks: null };
     const next: Record<string, Record<string, Status>> = {};
     for (const row of data ?? []) {
       (next[row.student_id] ??= {})[row.date] = row.status as Status;
     }
-    return next;
-  }, []);
+    return { key, marks: next };
+  }, [range.end, range.start]);
 
-  const applyMarks = useCallback((next: Record<string, Record<string, Status>> | null) => {
-    if (!next) {
+  const applyMarks = useCallback((result: { key: string; marks: Record<string, Record<string, Status>> | null } | null) => {
+    if (!result?.marks) {
       setError("Couldn't load attendance. Check your connection and refresh.");
       return;
     }
-    setMarks(next);
-    setLoaded(true);
+    setMarks(result.marks);
+    setLoadedRange(result.key);
   }, []);
 
   useEffect(() => {
     if (!authChecked) return;
-    fetchMarks().then(applyMarks);
+    let cancelled = false;
+    loadStudents().then((result) => {
+      if (cancelled) return;
+      if ("error" in result) {
+        setRosterStatus("error");
+        return;
+      }
+      setStudents(result.students);
+      setRosterStatus("ready");
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authChecked, rosterNonce]);
+
+  useEffect(() => {
+    if (!authChecked) return;
+    let cancelled = false;
+    fetchMarks().then((result) => {
+      if (!cancelled) applyMarks(result);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [authChecked, fetchMarks, applyMarks]);
 
   const weeks = useMemo(
@@ -99,9 +136,9 @@ export default function AttendancePage() {
 
   // If every student has class on the same single day, label columns with that date.
   const sharedDay = useMemo(() => {
-    const all = new Set(STUDENTS.flatMap((s) => classDays(s.day)));
+    const all = new Set(students.flatMap((s) => classDays(s.day)));
     return all.size === 1 ? [...all][0] : null;
-  }, []);
+  }, [students]);
 
   // Lesson dates for one student in one week: their class days, plus any day already marked.
   const lessonDates = (studentId: string, day: string, monday: Date) => {
@@ -124,15 +161,17 @@ export default function AttendancePage() {
       else delete row[dateKey];
       return { ...prev, [studentId]: row };
     });
-    const { error: saveError } = after
+    const saved = after
       ? await supabase
           .from("attendance")
           .upsert(
             { student_id: studentId, date: dateKey, status: after, gave_credit: false },
             { onConflict: "student_id,date" }
           )
-      : await supabase.from("attendance").delete().match({ student_id: studentId, date: dateKey });
-    if (saveError) {
+          .select("student_id")
+      : await supabase.from("attendance").delete().match({ student_id: studentId, date: dateKey }).select("student_id");
+    const missed = Boolean(saved.error) || (Boolean(after) && (saved.data?.length ?? 0) === 0);
+    if (missed) {
       setError("That change didn't save. Showing what's stored.");
       fetchMarks().then(applyMarks);
     }
@@ -194,6 +233,29 @@ export default function AttendancePage() {
 
           {error && <div className="acct-notice error">{error}</div>}
 
+          {rosterStatus === "loading" ? (
+            <div className="card">
+              <p className="muted">Loading swimmers…</p>
+            </div>
+          ) : rosterStatus === "error" ? (
+            <div className="card">
+              <p className="muted">Couldn&apos;t load swimmers. Check your connection and try again.</p>
+              <button
+                className="btn btn-outline btn-sm"
+                style={{ marginTop: 12 }}
+                onClick={() => {
+                  setRosterStatus("loading");
+                  setRosterNonce((n) => n + 1);
+                }}
+              >
+                Try again
+              </button>
+            </div>
+          ) : students.length === 0 ? (
+            <div className="card">
+              <p className="muted">No swimmers on the roster yet.</p>
+            </div>
+          ) : (
           <div className="card att-card">
             <table className="att-grid">
               <thead>
@@ -219,7 +281,7 @@ export default function AttendancePage() {
                 </tr>
               </thead>
               <tbody>
-                {STUDENTS.map((s) => {
+                {students.map((s) => {
                   const all = Object.values(marks[s.id] ?? {});
                   const here = all.filter((v) => v === "present").length;
                   const away = all.length - here;
@@ -228,7 +290,7 @@ export default function AttendancePage() {
                       <th scope="row" className="att-name-col">
                         <span className="att-name">{s.name}</span>
                         <span className="att-meta">{levelName(s.level)}</span>
-                        {loaded && (
+                        {marksReady && (
                           <span className="att-meta">
                             {here} here · {away} away
                           </span>
@@ -269,12 +331,15 @@ export default function AttendancePage() {
               </tbody>
             </table>
           </div>
+          )}
 
+          {rosterStatus === "ready" && students.length > 0 && (
           <div className="att-legend">
             <span><i className="att-btn here">✓</i> Here</span>
             <span><i className="att-btn away">✕</i> Away</span>
             <span><i className="att-btn" /> Not marked</span>
           </div>
+          )}
         </div>
       </div>
     </div>

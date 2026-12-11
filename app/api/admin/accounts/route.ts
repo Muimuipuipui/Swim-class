@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { randomInt } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createSupabaseAdminClient } from "../../../../lib/supabaseAdmin";
 import { verifyOwnerFromRequest } from "../../../../lib/verifyOwner";
-import { OWNER_EMAIL } from "../../../../lib/auth";
+import { isOwnerEmail } from "../../../../lib/auth";
 
 // Coach-only account admin, so the coach never has to open Supabase.
 // GET  -> every login account, which kids are linked to it, and every kid.
@@ -15,14 +15,33 @@ function bad(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
 
-// Easy to read out or text to a parent: two words and two digits, e.g. "Otter-Wave-47".
-const WORDS = [
-  "Otter", "Dolphin", "Wave", "Splash", "Ripple", "Coral", "Turtle", "Puffin",
-  "Seal", "Bubble", "Lagoon", "Starfish", "Pebble", "Breeze", "Reef", "Tide",
-];
-function friendlyPassword() {
-  const w = () => WORDS[randomInt(WORDS.length)];
-  return `${w()}-${w()}-${randomInt(10, 100)}`;
+// Unambiguous letters and digits. 20 characters is well over 100 bits of entropy.
+const PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+
+function generatePassword(length = 20): string {
+  const alphabet = PASSWORD_ALPHABET;
+  const limit = 256 - (256 % alphabet.length);
+  const chars: string[] = [];
+  while (chars.length < length) {
+    for (const byte of randomBytes(length)) {
+      if (byte >= limit) continue;
+      chars.push(alphabet[byte % alphabet.length]);
+      if (chars.length === length) break;
+    }
+  }
+  return chars.join("");
+}
+
+async function blockCoachAccount(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  userId: string,
+) {
+  const { data, error } = await admin.auth.admin.getUserById(userId);
+  if (error || !data.user) return bad("Account not found.", 404);
+  if (isOwnerEmail(data.user.email)) {
+    return bad("The coach account can't be changed from here.", 403);
+  }
+  return null;
 }
 
 async function allUsers(admin: ReturnType<typeof createSupabaseAdminClient>) {
@@ -55,7 +74,7 @@ export async function GET(req: NextRequest) {
         email: u.email ?? "",
         createdAt: u.created_at,
         lastSignIn: u.last_sign_in_at ?? null,
-        isCoach: norm(u.email) === norm(OWNER_EMAIL),
+        isCoach: isOwnerEmail(u.email),
         kids: kids.filter((k) => norm(k.email) && norm(k.email) === norm(u.email)).map((k) => ({ id: k.id, name: k.name })),
       }))
       .sort((a, b) => Number(b.isCoach) - Number(a.isCoach) || a.email.localeCompare(b.email));
@@ -79,7 +98,8 @@ export async function POST(req: NextRequest) {
   if (action === "create") {
     const email = String(body.email ?? "").trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return bad("That email doesn't look right.");
-    const password = body.password ? String(body.password) : friendlyPassword();
+    if (isOwnerEmail(email)) return bad("The coach account can't be changed from here.", 403);
+    const password = body.password ? String(body.password) : generatePassword();
     if (password.length < 6) return bad("Passwords need at least 6 characters.");
     const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
     if (error) {
@@ -92,7 +112,9 @@ export async function POST(req: NextRequest) {
   if (action === "set_password") {
     const userId = String(body.userId ?? "");
     if (!userId) return bad("Missing account.");
-    const password = body.password ? String(body.password) : friendlyPassword();
+    const blocked = await blockCoachAccount(admin, userId);
+    if (blocked) return blocked;
+    const password = body.password ? String(body.password) : generatePassword();
     if (password.length < 6) return bad("Passwords need at least 6 characters.");
     const { error } = await admin.auth.admin.updateUserById(userId, { password });
     if (error) return bad(error.message, 500);

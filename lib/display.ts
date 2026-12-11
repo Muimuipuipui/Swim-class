@@ -47,6 +47,16 @@ export function toDateKey(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+// Coach lesson history, notes, and present-day counts load this far back.
+// Long enough for a level's lessons and timelines, without reading every past row.
+export const RECENT_HISTORY_MONTHS = 24;
+
+export function recentHistoryStart(from: Date = new Date()): string {
+  const start = new Date(from.getFullYear(), from.getMonth(), from.getDate());
+  start.setMonth(start.getMonth() - RECENT_HISTORY_MONTHS);
+  return toDateKey(start);
+}
+
 export function fromDateKey(dateKey: string): Date {
   const [y, m, d] = dateKey.split("-").map(Number);
   return new Date(y, m - 1, d);
