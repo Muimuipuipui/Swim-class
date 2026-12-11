@@ -249,14 +249,57 @@ export function stageSummary(skills: Skill[], stageOf: (id: string) => number): 
 // One saved step for one skill on one lesson day (stage 0 = cleared).
 export type SkillEvent = { skillId: string; date: string; stage: number };
 
+// A lesson only changes that day. Earlier days stay in the list.
+export type SkillChange = { skillId: string; date: string; from: number; to: number };
+
+function eventsFor(events: SkillEvent[], skillId: string): SkillEvent[] {
+  return events
+    .filter((e) => e.skillId === skillId)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// The step they were on before this lesson. 0 if this is the first time it was logged.
+export function stageBefore(events: SkillEvent[], skillId: string, date: string): number {
+  const prior = eventsFor(events, skillId).filter((e) => e.date < date);
+  return prior.length ? prior[prior.length - 1].stage : 0;
+}
+
+// The step saved on this lesson, or null when the coach did not change it that day.
+export function stageOn(events: SkillEvent[], skillId: string, date: string): number | null {
+  const on = eventsFor(events, skillId).filter((e) => e.date === date);
+  return on.length ? on[on.length - 1].stage : null;
+}
+
+export function changeOnDate(events: SkillEvent[], skillId: string, date: string): SkillChange | null {
+  const to = stageOn(events, skillId, date);
+  if (to === null) return null;
+  return { skillId, date, from: stageBefore(events, skillId, date), to };
+}
+
+// Where the skill is now: the latest lesson, not whichever day was opened.
+export function latestMark(events: SkillEvent[], skillId: string): { stage: number; date: string } | null {
+  const list = eventsFor(events, skillId);
+  if (!list.length) return null;
+  const last = list[list.length - 1];
+  return { stage: last.stage, date: last.date };
+}
+
+export function changeWord(from: number, to: number): "Moved up" | "Went back" | "Stayed the same" {
+  if (to > from) return "Moved up";
+  if (to < from) return "Went back";
+  return "Stayed the same";
+}
+
+export function changePhrase(from: number, to: number): string {
+  return `${STAGES[from] ?? "Not started"} → ${STAGES[to] ?? "Not started"}`;
+}
+
 // When each step was reached for one skill, oldest first, e.g.
 // [{stage:1, date:"2026-11-28"}, {stage:2, date:"2026-12-05"}].
 // If a skill was moved back, steps above the new one are dropped.
 export function stepTimeline(events: SkillEvent[], skillId: string): { stage: number; date: string }[] {
   const reached = new Map<number, string>();
-  for (const e of events
-    .filter((x) => x.skillId === skillId)
-    .sort((a, b) => a.date.localeCompare(b.date))) {
+  for (const e of eventsFor(events, skillId)) {
     for (const s of [...reached.keys()]) if (s > e.stage) reached.delete(s);
     if (e.stage > 0 && !reached.has(e.stage)) reached.set(e.stage, e.date);
   }
