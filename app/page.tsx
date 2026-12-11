@@ -130,6 +130,8 @@ export default function Home() {
 
   // Skill tracking: current level per swimmer, ticked skills, lessons attended, notes.
   const [levels, setLevels] = useState<Record<string, { level: string; startedOn: string | null }>>({});
+  // Parent email per swimmer (the login linked to them), for the lesson summary.
+  const [parentEmails, setParentEmails] = useState<Record<string, string>>({});
   const [ticks, setTicks] = useState<Record<string, Map<string, number>>>({});
   const [presentDates, setPresentDates] = useState<Record<string, string[]>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -139,6 +141,14 @@ export default function Home() {
 
   useEffect(() => {
     if (!authChecked) return;
+    supabase
+      .from("students")
+      .select("id, email")
+      .then(({ data }) => {
+        const next: Record<string, string> = {};
+        for (const row of data ?? []) if (row.email) next[String(row.id)] = row.email;
+        setParentEmails(next);
+      });
     supabase
       .from("students")
       .select("id, level, level_started_on")
@@ -603,6 +613,7 @@ export default function Home() {
                                   lessonDates={presentDates[student.id] ?? []}
                                   lessonNotes={allNotes[student.id] ?? {}}
                                   today={toDateKey(selectedDate)}
+                                  parentEmail={parentEmails[student.id] ?? ""}
                                   onStepSkill={(skillId) => stepSkill(student.id, skillId)}
                                   onSaveNote={(note) => saveNote(student.id, note)}
                                   onMoveUp={(nextCode) => moveUp(student.id, nextCode)}

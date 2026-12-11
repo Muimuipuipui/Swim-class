@@ -341,3 +341,9 @@ input, textarea{font-size:16px;}
 .voice-btn.on{background:var(--red); border-color:var(--red); color:#fff; animation:pulse 1.2s ease-in-out infinite;}
 @keyframes pulse{50%{transform:scale(1.08);}}
 .note-saved{font-size:13px; font-weight:800; color:var(--teal-ink);}
+
+/* ---------- coach: send lesson summary ---------- */
+.send-row{display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding-top:8px; border-top:1px dashed var(--line); margin-top:2px;}
+.send-label{font-weight:800; font-size:14px; color:var(--ink); margin-right:auto;}
+.send-btn{text-decoration:none; background:var(--white); border:2px solid var(--teal); color:var(--teal-dark); min-height:40px; display:inline-flex; align-items:center;}
+.send-btn.whatsapp{background:#25D366; border-color:#25D366; color:#fff;}
