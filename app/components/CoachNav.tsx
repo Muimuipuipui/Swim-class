@@ -8,6 +8,7 @@ import { supabase } from "../../lib/supabase";
 const TABS = [
   { href: "/", label: "Classes" },
   { href: "/admin/accounts", label: "Accounts" },
+  { href: "/parent", label: "Parent view" },
   { href: "/account", label: "My password" },
 ];
 

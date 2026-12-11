@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 import { OWNER_EMAIL } from "../../lib/auth";
@@ -80,6 +81,9 @@ export default function ParentPage() {
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  // The coach can open this page too, to see exactly what a parent sees,
+  // for any child, without logging out of the coach account.
+  const [isCoach, setIsCoach] = useState(false);
   const [students, setStudents] = useState<StudentOption[]>([]);
   const [studentData, setStudentData] = useState<Record<string, StudentData>>({});
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
@@ -103,10 +107,7 @@ export default function ParentPage() {
         router.replace("/login");
         return;
       }
-      if (data.user.email === OWNER_EMAIL) {
-        router.replace("/");
-        return;
-      }
+      setIsCoach(data.user.email === OWNER_EMAIL);
       setUserEmail(data.user.email ?? null);
       setAuthChecked(true);
     });
@@ -117,10 +118,7 @@ export default function ParentPage() {
           router.replace("/login");
           return;
         }
-        if (session.user.email === OWNER_EMAIL) {
-          router.replace("/");
-          return;
-        }
+        setIsCoach(session.user.email === OWNER_EMAIL);
         setUserEmail(session.user.email ?? null);
         setAuthChecked(true);
       }
@@ -136,14 +134,14 @@ export default function ParentPage() {
       const result = await supabase
         .from("students")
         .select("id, name, programme, day, time, level, location, level_started_on")
-        .eq("email", userEmail)
+        .match(isCoach ? {} : { email: userEmail })
         .order("name");
       if (!result.error) return result;
       // Database without level_started_on yet.
       return await supabase
           .from("students")
           .select("id, name, programme, day, time, level, location")
-          .eq("email", userEmail)
+          .match(isCoach ? {} : { email: userEmail })
           .order("name");
     };
     load().then(({ data, error }) => {
@@ -153,12 +151,18 @@ export default function ParentPage() {
         }
         setStudents(data ?? []);
         if (data && data.length > 0) {
+          // The coach's "View as parent" link can pick a child with ?child=<id>.
+          const wanted = new URLSearchParams(window.location.search).get("child");
           setSelectedChildId((prev) =>
-            prev && data.some((s) => s.id === prev) ? prev : data[0].id
+            prev && data.some((s) => s.id === prev)
+              ? prev
+              : wanted && data.some((s) => s.id === wanted)
+                ? wanted
+                : data[0].id
           );
         }
       });
-  }, [userEmail]);
+  }, [userEmail, isCoach]);
 
   useEffect(() => {
     students.forEach((student) => {
@@ -303,15 +307,23 @@ export default function ParentPage() {
   return (
     <div className="stage">
       <div className="phone">
+        {isCoach && (
+          <div className="preview-bar">
+            <span>Parent view: this is what parents see</span>
+            <Link href="/" className="preview-back">‹ Back to coach</Link>
+          </div>
+        )}
         <div className="phone-header">
           <Brand />
-          <button className="btn btn-outline btn-sm header-action" onClick={logOut}>
-            Log out
-          </button>
+          {!isCoach && (
+            <button className="btn btn-outline btn-sm header-action" onClick={logOut}>
+              Log out
+            </button>
+          )}
         </div>
         <div className="phone-body">
           <h1 className="page-title">
-            {child && students.length === 1
+            {child && (students.length === 1 || isCoach)
               ? `${firstName(child.name)}'s swimming`
               : "Your swimmers"}
           </h1>
