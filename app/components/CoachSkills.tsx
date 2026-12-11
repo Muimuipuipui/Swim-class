@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { levelName } from "../../lib/display";
-import { DONE, STAGES, levelFor, nextLevel, nextStage, paceFor, PACE_LABEL } from "../../lib/skills";
+import { DONE, STAGES, groupByPart, levelFor, nextLevel, nextStage, paceFor, PACE_LABEL, stageSummary } from "../../lib/skills";
 import StageMeter from "./StageMeter";
+import Fold from "./Fold";
 
 type Props = {
   studentId: string;
@@ -36,7 +37,6 @@ export default function CoachSkills({
   onSaveNote,
   onMoveUp,
 }: Props) {
-  const [showAll, setShowAll] = useState(false);
   const [draft, setDraft] = useState(note);
   const [savedNote, setSavedNote] = useState(note);
   if (savedNote !== note) {
@@ -58,7 +58,20 @@ export default function CoachSkills({
   const todo = level.skills
     .filter((s) => stageOf(s.id) < DONE)
     .sort((a, b) => stageOf(b.id) - stageOf(a.id));
-  const shown = showAll ? level.skills : todo.slice(0, SHOW_NEXT);
+  const skillButton = (skill: (typeof level.skills)[number]) => {
+    const stage = stageOf(skill.id);
+    return (
+      <button
+        key={skill.id}
+        className={`skill-btn stage-${stage}`}
+        onClick={() => onStepSkill(skill.id)}
+        aria-label={`${skill.label}: ${STAGES[stage]}. Tap for ${STAGES[nextStage(stage)]}.`}
+      >
+        <span className="skill-btn-label">{skill.label}</span>
+        <StageMeter stage={stage} label />
+      </button>
+    );
+  };
 
   return (
     <div className="coach-skills">
@@ -90,46 +103,39 @@ export default function CoachSkills({
         </button>
       )}
 
-      {shown.length > 0 && (
-        <>
-          <div className="skills-heading">{showAll ? "All skills" : "Teach next"}</div>
-          <p className="skills-hint">Tap to move one step: with help → on own → 3 in a row → test standard.</p>
-          {shown.map((skill) => {
-            const stage = stageOf(skill.id);
-            return (
-              <button
-                key={skill.id}
-                className={`skill-btn stage-${stage}`}
-                onClick={() => onStepSkill(skill.id)}
-                aria-label={`${skill.label}: ${STAGES[stage]}. Tap for ${STAGES[nextStage(stage)]}.`}
-              >
-                <span className="skill-btn-label">{skill.label}</span>
-                <StageMeter stage={stage} label />
-              </button>
-            );
-          })}
-        </>
-      )}
-      <button className="text-button" onClick={() => setShowAll((v) => !v)}>
-        {showAll ? "Show only what's next" : `See all ${total} skills`}
-      </button>
+      <p className="skills-hint">Tap a skill to move it one step: with help → on own → 3 in a row → test standard.</p>
 
-      <label className="skills-heading" htmlFor={`note-${studentId}`}>
-        Note for parents
-      </label>
-      <textarea
-        id={`note-${studentId}`}
-        className="note-box"
-        placeholder={`How did ${name} do today?`}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => draft !== note && onSaveNote(draft.trim())}
-      />
-      {draft.trim() !== note && (
-        <button className="btn btn-primary btn-sm" onClick={() => onSaveNote(draft.trim())}>
-          Save note
-        </button>
-      )}
+      <Fold
+        title="Teach next"
+        summary={todo.length ? todo.slice(0, 2).map((s) => s.label).join(" · ") : "All skills at test standard"}
+      >
+        {todo.slice(0, SHOW_NEXT).map(skillButton)}
+      </Fold>
+
+      <Fold title={`All ${total} skills`} summary={stageSummary(level.skills, stageOf)}>
+        {groupByPart(level.skills).map((g) => (
+          <Fold key={g.part} title={g.part} summary={stageSummary(g.skills, stageOf)}>
+            {g.skills.map(skillButton)}
+          </Fold>
+        ))}
+      </Fold>
+
+      <Fold title="Note for parents" summary={note ? `“${note}”` : "No note yet"}>
+        <textarea
+          id={`note-${studentId}`}
+          aria-label="Note for parents"
+          className="note-box"
+          placeholder={`How did ${name} do today?`}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => draft !== note && onSaveNote(draft.trim())}
+        />
+        {draft.trim() !== note && (
+          <button className="btn btn-primary btn-sm" onClick={() => onSaveNote(draft.trim())}>
+            Save note
+          </button>
+        )}
+      </Fold>
     </div>
   );
 }

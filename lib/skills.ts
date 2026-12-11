@@ -222,3 +222,26 @@ export const DONE = 4;
 export function nextStage(stage: number): number {
   return stage >= DONE ? 0 : stage + 1;
 }
+
+// Skills grouped the way the SwimSafer pages list them (Swim, Sequence 1A, 1B…).
+// Foundation skills have no groups, so they come back as one "Skills" group.
+export function groupByPart(skills: Skill[]): { part: string; skills: Skill[] }[] {
+  const groups: { part: string; skills: Skill[] }[] = [];
+  for (const sk of skills) {
+    const part = sk.part ?? "Skills";
+    const last = groups[groups.length - 1];
+    if (last && last.part === part) last.skills.push(sk);
+    else groups.push({ part, skills: [sk] });
+  }
+  return groups;
+}
+
+// "2 done · 1 under way · 3 to go" for a list of skills.
+export function stageSummary(skills: Skill[], stageOf: (id: string) => number): string {
+  const done = skills.filter((s) => stageOf(s.id) === DONE).length;
+  const going = skills.filter((s) => stageOf(s.id) > 0 && stageOf(s.id) < DONE).length;
+  const left = skills.length - done - going;
+  return [done && `${done} done`, going && `${going} under way`, left && `${left} to go`]
+    .filter(Boolean)
+    .join(" · ");
+}

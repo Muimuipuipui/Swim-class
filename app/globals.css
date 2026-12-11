@@ -272,3 +272,17 @@ input, textarea{font-size:16px;}
 .fold-chev{font-size:22px; font-weight:800; color:var(--teal); transition:transform .15s;}
 .fold.open .fold-chev{transform:rotate(90deg);}
 .fold-body{padding:0 18px 16px;}
+
+/* ---------- folding groups (skills by sequence, coach panels) ---------- */
+.group-fold{border-top:1px solid #EAF3F3;}
+.group-fold:first-of-type{border-top:0;}
+.group-fold-head{width:100%; border:0; background:none; display:flex; align-items:center; gap:10px; padding:12px 4px; min-height:56px; font:inherit; color:var(--ink); text-align:left; cursor:pointer; border-radius:14px;}
+.group-fold-head:hover{background:var(--teal-pale);}
+.group-fold-text{flex:1; display:flex; flex-direction:column; gap:2px; min-width:0;}
+.group-fold-title{font-weight:800; font-size:15px;}
+.group-fold-summary{font-size:13px; font-weight:700; color:var(--slate); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.group-fold.open > .group-fold-head .fold-chev{transform:rotate(90deg);}
+.group-fold-body{padding:2px 0 10px;}
+.group-fold-body > .skill-btn + .skill-btn{margin-top:8px;}
+.group-fold .group-fold{margin-left:8px;}
+.group-fold .group-fold .group-fold-title{font-size:12px; letter-spacing:.04em; text-transform:uppercase; color:var(--teal);}

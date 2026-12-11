@@ -7,7 +7,8 @@ import { OWNER_EMAIL } from "../../lib/auth";
 import Brand from "../components/Brand";
 import SkillRow from "../components/SkillRow";
 import Section from "../components/Section";
-import { DONE, levelFor } from "../../lib/skills";
+import Fold from "../components/Fold";
+import { DONE, groupByPart, levelFor, stageSummary } from "../../lib/skills";
 import {
   levelName,
   nextLessonDate,
@@ -435,19 +436,19 @@ export default function ParentPage() {
                       onToggle={() => toggleSection("skills")}
                     >
                       <p className="hint">Tap a skill to watch it. The bars fill as your child goes from doing it with help, to on their own, to 3 times in a row, to the test standard.</p>
-                      {level.skills.map((sk, i) => (
-                        <div key={sk.id}>
-                          {sk.part && sk.part !== level.skills[i - 1]?.part && (
-                            <div className="skill-part">{sk.part}</div>
-                          )}
-                          <SkillRow
-                            skill={sk}
-                            stage={stageOf(sk.id)}
-                            upNext={nextIds.has(sk.id)}
-                            open={openSkill === `level:${sk.id}`}
-                            onOpen={skillToggle(`level:${sk.id}`)}
-                          />
-                        </div>
+                      {groupByPart(level.skills).map((g) => (
+                        <Fold key={g.part} title={g.part} summary={stageSummary(g.skills, stageOf)}>
+                          {g.skills.map((sk) => (
+                            <SkillRow
+                              key={sk.id}
+                              skill={sk}
+                              stage={stageOf(sk.id)}
+                              upNext={nextIds.has(sk.id)}
+                              open={openSkill === `level:${sk.id}`}
+                              onOpen={skillToggle(`level:${sk.id}`)}
+                            />
+                          ))}
+                        </Fold>
                       ))}
                     </Section>
                   )}
