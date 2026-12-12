@@ -562,6 +562,11 @@ export default function ParentPage() {
                     childName={child.name}
                     levelCode={child.level}
                     stageOf={stageOf}
+                    achievedOn={(id) => {
+                      const t = tickById.get(id);
+                      return t && (t.stage ?? DONE) >= DONE ? t.achieved_on : undefined;
+                    }}
+                    levelStartedOn={child.level_started_on}
                     attendance={attendance}
                     ready={loaded}
                     isCoach={isCoach}

@@ -14,7 +14,16 @@ type Props = {
   // Skills that opened up / were passed since this phone last looked.
   unlocked: string[];
   passed: string[];
+  // Day each skill was marked (YYYY-MM-DD), to say when a badge was earned.
+  achievedOn: (skillId: string) => string | undefined;
+  // Day the child started their current level, if the coach set it.
+  levelStartedOn?: string | null;
 };
+
+function monthYear(dateKey: string): string {
+  const [y, m] = dateKey.split("-").map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString("en-SG", { month: "short", year: "numeric" });
+}
 
 function shortCode(code: string): string {
   const badge = { S4: "🥉", S5: "🥈", S6: "🥇" }[code];
@@ -29,7 +38,15 @@ function range(from: number, to: number): string {
 
 // The parent's skill tree: one path at a time (Floating, Breathing, Strokes, Safety),
 // showing how the skill being learned now leads to the next one, all the way to Gold.
-export default function SkillTree({ nodes, levelIndex, childFirstName, unlocked, passed }: Props) {
+export default function SkillTree({
+  nodes,
+  levelIndex,
+  childFirstName,
+  unlocked,
+  passed,
+  achievedOn,
+  levelStartedOn,
+}: Props) {
   // Start on the path where something just changed, else the one with the most going on now.
   const busiest = (): PathKey => {
     const fresh = nodes.find((n) => unlocked.includes(n.skill.id) || passed.includes(n.skill.id));
@@ -145,6 +162,66 @@ export default function SkillTree({ nodes, levelIndex, childFirstName, unlocked,
   const viewing = viewLevel === null ? null : LEVELS[viewLevel];
   const viewNodes = viewLevel === null ? [] : nodes.filter((n) => n.levelIndex === viewLevel);
 
+  // The badge strip under the tree follows the level being looked at.
+  const shownIndex = viewLevel ?? levelIndex;
+  const shownBadge = BADGES[shownIndex];
+  const earnedWhen = (i: number): string => {
+    const dates = LEVELS[i].skills.map((sk) => achievedOn(sk.id)).filter(Boolean) as string[];
+    if (dates.length) return `Earned in ${monthYear(dates.sort()[dates.length - 1])}`;
+    if (i === levelIndex - 1 && levelStartedOn) return `Earned around ${monthYear(levelStartedOn)}`;
+    return "Earned before lessons were tracked in the app";
+  };
+  let goal: ReactNode = null;
+  if (shownBadge && shownIndex < levelIndex) {
+    goal = (
+      <div className="tree-goal">
+        <span className="badge-medal small" style={{ background: shownBadge.colour }} aria-hidden="true">
+          {shownBadge.emoji}
+          <span className="badge-tick">✓</span>
+        </span>
+        <span className="tree-goal-text">
+          <strong>{shownBadge.name} badge earned!</strong>
+          <span className="tree-goal-sub">{earnedWhen(shownIndex)}</span>
+        </span>
+      </div>
+    );
+  } else if (shownBadge && shownIndex > levelIndex) {
+    goal = (
+      <div className="tree-goal">
+        <span className="badge-medal small locked" style={{ background: shownBadge.colour }} aria-hidden="true">
+          {shownBadge.emoji}
+        </span>
+        <span className="tree-goal-text">
+          <strong>Too early for the {shownBadge.name} badge!</strong>
+          {badge && (
+            <span className="tree-goal-sub">
+              Focus on the {badge.emoji} {badge.name} badge first
+              {left > 0 ? `: ${left} ${left === 1 ? "skill" : "skills"} to go` : ""}.
+            </span>
+          )}
+        </span>
+      </div>
+    );
+  } else if (badge) {
+    goal = (
+      <div className="tree-goal">
+        <span className="badge-medal small now" style={{ background: badge.colour }} aria-hidden="true">
+          {badge.emoji}
+        </span>
+        <span className="tree-goal-text">
+          <strong>
+            {left === 0
+              ? `Ready for the ${badge.name} badge!`
+              : `${left} ${left === 1 ? "skill" : "skills"} to the ${badge.name} badge`}
+          </strong>
+          <span className="tree-goal-bar">
+            <span style={{ width: `${((total - left) / total) * 100}%` }} />
+          </span>
+        </span>
+      </div>
+    );
+  }
+
   return (
     <div className="tree">
       <p className="hint">
@@ -152,37 +229,46 @@ export default function SkillTree({ nodes, levelIndex, childFirstName, unlocked,
         what comes next, or tap a level to see all its skills.
       </p>
 
-      <div className="tree-strip" role="group" aria-label="Levels">
-        {LEVELS.map((l, i) => (
-          <span key={l.code} className="tree-strip-step">
-            {i > 0 && <span className={`tree-strip-line${i <= levelIndex ? " done" : ""}`} />}
-            <button
-              className={`tree-strip-dot${i < levelIndex ? " done" : i === levelIndex ? " now" : ""}${
-                viewLevel === i ? " picked" : ""
-              }`}
-              title={levelName(l.code)}
-              aria-label={`${levelName(l.code)}: ${levelState(i)}`}
-              aria-pressed={viewLevel === i}
-              onClick={() => setViewLevel(viewLevel === i ? null : i)}
-            >
-              {shortCode(l.code)}
-            </button>
-          </span>
-        ))}
-      </div>
+      {[
+        { label: "Learn to swim", from: 0, to: 5 },
+        { label: "SwimSafer", from: 5, to: LEVELS.length },
+      ].map((row) => (
+        <div key={row.label} className="tree-strip-row">
+          <span className="tree-strip-label">{row.label}</span>
+          <div className="tree-strip" role="group" aria-label={`${row.label} levels`}>
+            {LEVELS.slice(row.from, row.to).map((l, j) => {
+              const i = row.from + j;
+              return (
+                <span key={l.code} className="tree-strip-step">
+                  {j > 0 && <span className={`tree-strip-line${i <= levelIndex ? " done" : ""}`} />}
+                  <button
+                    className={`tree-strip-dot${i < levelIndex ? " done" : i === levelIndex ? " now" : ""}${
+                      viewLevel === i ? " picked" : ""
+                    }`}
+                    title={levelName(l.code)}
+                    aria-label={`${levelName(l.code)}: ${levelState(i)}`}
+                    aria-pressed={viewLevel === i}
+                    onClick={() => setViewLevel(viewLevel === i ? null : i)}
+                  >
+                    {shortCode(l.code)}
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      ))}
 
       {viewing && viewLevel !== null ? (
         <div className="tree-levelview">
+          <button className="tree-back" onClick={() => setViewLevel(null)}>
+            ‹ Back to paths
+          </button>
           <div className="tree-levelview-head">
-            <span>
-              <strong>{levelName(viewing.code)}</strong>
-              <span className={`tree-tag ${viewLevel < levelIndex ? "done" : viewLevel === levelIndex ? "now" : "later"}`}>
-                {levelState(viewLevel)}
-              </span>
+            <strong>{levelName(viewing.code)}</strong>
+            <span className={`tree-tag ${viewLevel < levelIndex ? "done" : viewLevel === levelIndex ? "now" : "later"}`}>
+              {levelState(viewLevel)}
             </span>
-            <button className="tree-back" onClick={() => setViewLevel(null)}>
-              ‹ Back to paths
-            </button>
           </div>
           <p className="hint">
             {viewLevel < levelIndex
@@ -280,23 +366,7 @@ export default function SkillTree({ nodes, levelIndex, childFirstName, unlocked,
         </>
       )}
 
-      {badge && (
-        <div className="tree-goal">
-          <span className="badge-medal small now" style={{ background: badge.colour }} aria-hidden="true">
-            {badge.emoji}
-          </span>
-          <span className="tree-goal-text">
-            <strong>
-              {left === 0
-                ? `Ready for the ${badge.name} badge!`
-                : `${left} ${left === 1 ? "skill" : "skills"} to the ${badge.name} badge`}
-            </strong>
-            <span className="tree-goal-bar">
-              <span style={{ width: `${((total - left) / total) * 100}%` }} />
-            </span>
-          </span>
-        </div>
-      )}
+      {goal}
     </div>
   );
 }

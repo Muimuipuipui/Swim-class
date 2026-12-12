@@ -16,6 +16,8 @@ type Props = {
   childName: string;
   levelCode: string;
   stageOf: (skillId: string) => number;
+  achievedOn: (skillId: string) => string | undefined;
+  levelStartedOn?: string | null;
   // Attendance, newest first, for the "lessons in a row" count.
   attendance: { status: string }[];
   ready: boolean;
@@ -24,7 +26,17 @@ type Props = {
 
 // The game side of the parent page: the skill tree, the badge collection,
 // a "just passed" message and the level-up party.
-export default function ParentSkillTree({ childId, childName, levelCode, stageOf, attendance, ready, isCoach }: Props) {
+export default function ParentSkillTree({
+  childId,
+  childName,
+  levelCode,
+  stageOf,
+  achievedOn,
+  levelStartedOn,
+  attendance,
+  ready,
+  isCoach,
+}: Props) {
   const levelIndex = LEVELS.findIndex((l) => l.code === levelCode.trim().toUpperCase());
   const nodes = levelIndex >= 0 ? buildTree(levelCode, stageOf) : [];
   // The coach's own visits to the parent view should not use up a parent's celebrations,
@@ -99,6 +111,8 @@ export default function ParentSkillTree({ childId, childName, levelCode, stageOf
           childFirstName={first}
           unlocked={news.unlocked}
           passed={news.passed}
+          achievedOn={achievedOn}
+          levelStartedOn={levelStartedOn}
         />
       </Section>
 
