@@ -110,3 +110,14 @@
 .cert-next{margin-top:12px; font-size:14px; font-weight:800; color:var(--teal-dark);}
 .levelup-btns{width:100%; max-width:400px; display:flex; flex-direction:column; gap:8px; margin-top:auto; padding-top:24px;}
 .levelup-wa{background:#25D366; color:#fff;}
+
+/* tap a level dot to see that level's skills */
+button.tree-strip-dot{font-family:inherit; padding:0; cursor:pointer; position:relative;}
+button.tree-strip-dot::after{content:""; position:absolute; inset:-9px -3px;}
+.tree-strip-dot.picked{outline:3px solid var(--ink); outline-offset:2px;}
+.tree-tag.done{background:var(--teal-pale); color:var(--teal-ink);}
+.tree-levelview-head{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px;}
+.tree-levelview-head > span{display:flex; align-items:center; gap:8px; font-family:var(--font-display); font-size:18px;}
+.tree-levelview-head strong{font-weight:600;}
+.tree-back{border:2px solid var(--line); background:#fff; color:var(--teal-dark); border-radius:99px; padding:6px 12px; min-height:40px; font:inherit; font-size:13px; font-weight:800; cursor:pointer; white-space:nowrap;}
+.tree-pathtag{font-size:11px; font-weight:800; opacity:.8;}
