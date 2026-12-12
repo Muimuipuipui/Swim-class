@@ -7,6 +7,7 @@ import CoachNav from "./components/CoachNav";
 import { BUSINESS_NAME } from "../lib/brand";
 import { levelName, toDateKey, fromDateKey } from "../lib/display";
 import { type Student } from "../lib/roster";
+import { levelFor, nextLevel, DONE } from "../lib/skills";
 import {
   DAY_NAMES,
   addDays,
@@ -185,6 +186,10 @@ function Today() {
                             <b>{student.name}</b>
                             <span>{levelName(coach.levelOf(student))}</span>
                           </Link>
+                          <LevelBar
+                            code={coach.levelOf(student)}
+                            stages={coach.ticks[student.id]}
+                          />
                           <div className="hb">
                             <button
                               className={`status-btn${status === "present" ? " on-present" : ""}`}
@@ -235,3 +240,31 @@ function Today() {
     </div>
   );
 }
+
+// A slim bar between the name and Here / Away: how close this swimmer is to the next level.
+// Dark fill = skills passed at test standard, light fill = skills started but not passed yet.
+function LevelBar({ code, stages }: { code: string; stages?: Map<string, number> }) {
+  const level = levelFor(code);
+  if (!level || level.skills.length === 0) return null;
+  const total = level.skills.length;
+  let passed = 0;
+  let started = 0;
+  for (const skill of level.skills) {
+    const stage = stages?.get(skill.id) ?? 0;
+    if (stage >= DONE) passed++;
+    else if (stage > 0) started++;
+  }
+  const left = total - passed;
+  const next = nextLevel(code);
+  const label = `${passed} of ${total} skills passed${next ? ` towards ${levelName(next.code)}` : ""}`;
+  return (
+    <div className="level-bar" title={label} aria-label={label} role="img">
+      <div className="level-bar-track">
+        <span className="level-bar-started" style={{ width: `${((passed + started) / total) * 100}%` }} />
+        <span className="level-bar-passed" style={{ width: `${(passed / total) * 100}%` }} />
+      </div>
+      <span className="level-bar-text">{left === 0 ? "Ready to move up" : `${left} skill${left === 1 ? "" : "s"} left`}</span>
+    </div>
+  );
+}
+
