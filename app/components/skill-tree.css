@@ -136,3 +136,8 @@ button.tree-strip-dot::after{content:""; position:absolute; inset:-9px -3px;}
 .badge-medal.small .badge-tick{width:20px; height:20px; font-size:11px; right:-6px; bottom:-6px;}
 .badge-medal.locked{background:#EEF3F4 !important; filter:grayscale(1); opacity:.5; border:3px dashed #B9CDD0; box-shadow:none;}
 .tree-levelview-head .tree-tag{font-size:12px;}
+
+.tree-goal-text{gap:4px;}
+.tree-goal-barrow{display:flex; align-items:center; gap:8px;}
+.tree-goal-barrow .tree-goal-bar{flex:1;}
+.tree-goal-pct{font-family:var(--font-body); font-size:12px; font-weight:800; color:var(--teal-dark); min-width:34px; text-align:right;}

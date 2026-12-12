@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { LEVELS, STAGES } from "../../lib/skills";
+import { DONE, LEVELS, STAGES } from "../../lib/skills";
 import { PATHS, leadsTo, type PathKey, type TreeNode } from "../../lib/skillTree";
 import { BADGES } from "../../lib/badges";
 import { levelName } from "../../lib/display";
@@ -203,6 +203,24 @@ export default function SkillTree({
       </div>
     );
   } else if (badge) {
+    // The bar fills a little for every step (with help, on own, 3 in a row, test standard),
+    // so it moves even while the last skill is still being learned.
+    const here = nodes.filter((n) => n.levelIndex === levelIndex);
+    const pct = Math.round((here.reduce((sum, n) => sum + Math.min(n.stage, DONE), 0) / (here.length * DONE)) * 100);
+    const going = here.filter((n) => n.status === "learning").length;
+    const pathInfo = PATHS.find((p) => p.key === path);
+    let sub: string;
+    if (viewLevel === null && pathInfo) {
+      const pathDone = now.filter((n) => n.status === "passed").length;
+      const pathGoing = now.filter((n) => n.status === "learning").length;
+      sub = now.length
+        ? `${pathInfo.emoji} ${pathInfo.label}: ${pathDone} of ${now.length} passed here${pathGoing ? `, ${pathGoing} on the way` : ""}`
+        : `${pathInfo.emoji} No ${pathInfo.label.toLowerCase()} skills in this level${
+            nextUp.length ? `. More in ${levelName(nextUp[0].level.code)}` : ""
+          }`;
+    } else {
+      sub = `${total - left} of ${total} passed${going ? `, ${going} on the way` : ""}`;
+    }
     goal = (
       <div className="tree-goal">
         <span className="badge-medal small now" style={{ background: badge.colour }} aria-hidden="true">
@@ -214,8 +232,12 @@ export default function SkillTree({
               ? `Ready for the ${badge.name} badge!`
               : `${left} ${left === 1 ? "skill" : "skills"} to the ${badge.name} badge`}
           </strong>
-          <span className="tree-goal-bar">
-            <span style={{ width: `${((total - left) / total) * 100}%` }} />
+          <span className="tree-goal-sub">{sub}</span>
+          <span className="tree-goal-barrow">
+            <span className="tree-goal-bar" aria-hidden="true">
+              <span style={{ width: `${pct}%` }} />
+            </span>
+            <span className="tree-goal-pct">{pct}%</span>
           </span>
         </span>
       </div>
