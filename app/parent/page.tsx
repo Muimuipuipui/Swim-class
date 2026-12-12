@@ -344,27 +344,29 @@ export default function ParentPage() {
       <div className="phone">
         {isCoach && (
           <div className="preview-bar">
-            <span style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 }}>
-                <span>Parent view: this is what parents see</span>
-                <select
-                  aria-label="See the site as this parent"
-                  value={asParent}
-                  onChange={(e) => {
-                    setAsParent(e.target.value);
-                    setSelectedChildId(null);
-                    setShowAllLessons(false);
-                  }}
-                  style={{ maxWidth: "100%", fontSize: "13px", padding: "4px 6px", borderRadius: "8px" }}
-                >
-                  <option value="">All swimmers</option>
-                  {parentOptions.map((p) => (
-                    <option key={p.email} value={p.email}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            <Link href="/" className="preview-back">‹ Back to coach</Link>
+            <div className="preview-top">
+              <Link href="/" className="preview-back">‹ Back to coach</Link>
+              <span className="preview-badge">👀 Parent view</span>
+            </div>
+            <label className="preview-pick">
+              <span>Seeing the app as</span>
+              <select
+                aria-label="See the site as this parent"
+                value={asParent}
+                onChange={(e) => {
+                  setAsParent(e.target.value);
+                  setSelectedChildId(null);
+                  setShowAllLessons(false);
+                }}
+              >
+                <option value="">All swimmers</option>
+                {parentOptions.map((p) => (
+                  <option key={p.email} value={p.email}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
         )}
         <div className="phone-header">
