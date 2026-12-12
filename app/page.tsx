@@ -68,6 +68,9 @@ export default function TodayPage() {
   );
 }
 
+// Most swimmers a class can take. Same for every class for now.
+const CLASS_MAX = 5;
+
 function Today() {
   const params = useSearchParams();
   const coach = useCoachData(dateFromKey(params.get("date")));
@@ -209,7 +212,7 @@ function Today() {
               const summary =
                 cls.students.length === 1
                   ? `${cls.students[0].name} · ${here ? "Here" : away ? "Away" : "Not marked"}`
-                  : [here && `${here} here`, away && `${away} away`]
+                  : [here && `${here} Here`, away && `${away} Away`]
                       .filter(Boolean)
                       .join(" · ") || "Not marked";
               return (
@@ -223,14 +226,18 @@ function Today() {
                     onClick={() => setOpen(!isOpen)}
                   >
                     <div>
-                      <div className="today-class-time">{cls.time}</div>
+                      <div className="today-class-time">
+                        {cls.time}
+                        <span
+                          className="class-size"
+                          aria-label={`${cls.students.length} of ${CLASS_MAX} places taken`}
+                        >
+                          {cls.students.length}/{CLASS_MAX}
+                        </span>
+                      </div>
                       <div className="today-class-meta">
                         {cls.location}
-                        {isOpen
-                          ? cls.students.length > 1
-                            ? ` · ${cls.students.length} swimmers`
-                            : ""
-                          : ` · ${summary}`}
+                        {isOpen ? "" : ` · ${summary}`}
                       </div>
                     </div>
                     <span className="today-class-right">
