@@ -88,8 +88,8 @@ input, textarea{font-size:16px;}
 .pill-slate{background:#EEF1F2; color:#4F5F63;}
 
 /* ---------- parent: child switcher ---------- */
-.child-tabs{display:flex; gap:8px; margin-bottom:14px;}
-.child-tab{flex:1; border:2px solid transparent; background:var(--white); border-radius:18px; padding:10px; cursor:pointer; text-align:center; min-height:56px;}
+.child-tabs{display:flex; gap:8px; margin-bottom:14px; overflow-x:auto; padding-bottom:6px; scroll-snap-type:x proximity; -webkit-overflow-scrolling:touch;}
+.child-tab{flex:1 0 auto; scroll-snap-align:start; white-space:nowrap; border:2px solid transparent; background:var(--white); border-radius:18px; padding:10px; cursor:pointer; text-align:center; min-height:56px;}
 .child-tab.active{border-color:var(--teal); background:var(--teal-pale);}
 .child-tab .cname{font-family:var(--font-display); font-weight:600; font-size:16px;}
 .child-tab .clevel{font-size:13px; color:var(--slate); font-weight:700;}
