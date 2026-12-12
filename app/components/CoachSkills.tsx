@@ -59,6 +59,8 @@ export default function CoachSkills({
   const [draft, setDraft] = useState(note);
   const [savedNote, setSavedNote] = useState(note);
   const [openLesson, setOpenLesson] = useState<string | null>(null);
+  // The lesson card starts with the next few skills; the coach can open every skill left to learn.
+  const [showAllTodo, setShowAllTodo] = useState(false);
   if (savedNote !== note) {
     // A different day was picked: show that day's note.
     setSavedNote(note);
@@ -105,7 +107,7 @@ export default function CoachSkills({
   const nextUp = new Set(
     todo
       .filter((s) => !movedToday.includes(s.id) && stageBefore(history, s.id, today) < DONE)
-      .slice(0, SHOW_NEXT)
+      .slice(0, showAllTodo ? undefined : SHOW_NEXT)
       .map((s) => s.id),
   );
   const todayList = level.skills.filter((s) => {
@@ -238,8 +240,22 @@ export default function CoachSkills({
               : "Nothing logged yet"}
           </span>
         </div>
-        <p className="skills-hint">Green bar = grew this lesson. Grey = already had. Red = went back. Earlier lessons stay as they were.</p>
+        <p className="skills-hint">These are the next skills to teach. Each time you tap Moved up, the next skill joins the list. Green bar = grew this lesson. Grey = already had. Red = went back. Earlier lessons stay as they were.</p>
         {todayList.map(lessonSkill)}
+        {(() => {
+          const left = todo.filter((s) => stageBefore(history, s.id, today) < DONE && !todayList.includes(s)).length;
+          if (showAllTodo)
+            return (
+              <button type="button" className="btn btn-outline btn-sm btn-block" onClick={() => setShowAllTodo(false)}>
+                Show only the next {SHOW_NEXT}
+              </button>
+            );
+          return left > 0 ? (
+            <button type="button" className="btn btn-outline btn-sm btn-block" onClick={() => setShowAllTodo(true)}>
+              Show {left} more {left === 1 ? "skill" : "skills"} to teach
+            </button>
+          ) : null;
+        })()}
         <div className="note-row">
           <textarea
             id={`note-${studentId}`}
