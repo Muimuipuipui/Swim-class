@@ -209,7 +209,7 @@ function Today() {
               const summary =
                 cls.students.length === 1
                   ? `${cls.students[0].name} · ${here ? "Here" : away ? "Away" : "Not marked"}`
-                  : [here && `${here} here`, away && `${away} away`]
+                  : [here && `${here} Here`, away && `${away} Away`]
                       .filter(Boolean)
                       .join(" · ") || "Not marked";
               return (
