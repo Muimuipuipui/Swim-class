@@ -254,6 +254,7 @@ function LevelBar({ code, stages }: { code: string; stages?: Map<string, number>
     if (stage >= DONE) passed++;
     else if (stage > 0) started++;
   }
+  const left = total - passed;
   const next = nextLevel(code);
   const label = `${passed} of ${total} skills passed${next ? ` towards ${levelName(next.code)}` : ""}`;
   return (
@@ -262,15 +263,8 @@ function LevelBar({ code, stages }: { code: string; stages?: Map<string, number>
         <span className="level-bar-started" style={{ width: `${((passed + started) / total) * 100}%` }} />
         <span className="level-bar-passed" style={{ width: `${(passed / total) * 100}%` }} />
       </div>
-      <span className="level-bar-text">
-        {passed}/{total}
-        {next ? <> → {shortLevel(next.code)}</> : null}
-      </span>
+      <span className="level-bar-text">{left === 0 ? "Ready to move up" : `${left} skill${left === 1 ? "" : "s"} left`}</span>
     </div>
   );
 }
 
-function shortLevel(code: string): string {
-  const name = levelName(code);
-  return name.replace("Foundation ", "F").replace("Stage ", "S");
-}
