@@ -28,8 +28,8 @@ export const SCENE_CAPTION: Record<SceneKey, string> = {
   jump: "Jumping in feet first, then coming back up.",
   bubbles: "Breathing out through the mouth and nose to make bubbles.",
   underwater: "Going under with eyes open to find something on the floor.",
-  frontFloat: "Lying on the tummy like a starfish and staying still.",
-  backFloat: "Lying back with ears in the water, tummy up, relaxed.",
+  frontFloat: "Seen from above: face down in a big starfish shape, staying still.",
+  backFloat: "Seen from above: tummy up in a starfish shape, ears in, relaxed.",
   glide: "Pushing off and stretching long like an arrow.",
   swimFront: "Swimming on the front with kicking legs and reaching arms.",
   swimBack: "Swimming on the back, looking up, arms going over.",
@@ -207,6 +207,88 @@ function Moving({ children, from, to, dur = "4s", y }: { children: React.ReactNo
   );
 }
 
+// The pool seen from above: water all over, two lane ropes, and soft light ripples.
+function TopWater() {
+  const rope = (y: number) => (
+    <g>
+      <line x1="0" y1={y} x2="320" y2={y} stroke="#fff" strokeWidth="6" strokeLinecap="round" opacity=".9" />
+      <line x1="0" y1={y} x2="320" y2={y} stroke="#FF7A59" strokeWidth="6" strokeDasharray="10 14" />
+    </g>
+  );
+  return (
+    <g>
+      <rect x="0" y="-20" width="320" height="170" fill={WATER} />
+      <rect x="0" y="-20" width="320" height="170" fill={WATER_DEEP} opacity=".25" />
+      {[[50, 30], [250, 110], [270, 20], [40, 120]].map(([x, y], i) => (
+        <path key={i} d={`M${x - 14} ${y} q 7 -5 14 0 t 14 0`} stroke="#fff" strokeWidth="2.5" fill="none" strokeLinecap="round" opacity=".55">
+          <animateTransform attributeName="transform" type="translate" values="0 0;8 0;0 0" dur={`${3 + i}s`} repeatCount="indefinite" />
+        </path>
+      ))}
+      {rope(-8)}
+      {rope(138)}
+    </g>
+  );
+}
+
+// Rings spreading out on the surface around a still swimmer.
+function Ripples({ x, y }: { x: number; y: number }) {
+  return (
+    <g>
+      {[0, 1.5].map((delay) => (
+        <circle key={delay} cx={x} cy={y} r="40" fill="none" stroke="#fff" strokeWidth="2.5" opacity="0">
+          <animate attributeName="r" values="40;78" dur="3s" begin={`${delay}s`} repeatCount="indefinite" />
+          <animate attributeName="opacity" values=".7;0" dur="3s" begin={`${delay}s`} repeatCount="indefinite" />
+        </circle>
+      ))}
+    </g>
+  );
+}
+
+// A starfish float seen from straight above, head to the right, centred on (0,0).
+// Face down shows the back of the cap; face up shows the face looking at you.
+function StarKidTop({ faceUp = false }: { faceUp?: boolean }) {
+  const limb = (x1: number, y1: number, x2: number, y2: number, w: number) => (
+    <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={SKIN} strokeWidth={w} strokeLinecap="round" />
+  );
+  return (
+    <g>
+      {limb(-12, -6, -44, -26, 8)}
+      {limb(-12, 6, -44, 26, 8)}
+      {limb(12, -8, 34, -38, 7)}
+      {limb(12, 8, 34, 38, 7)}
+      <ellipse cx="0" cy="0" rx="20" ry="13" fill={SUIT} />
+      {faceUp ? (
+        <g>
+          <circle cx="30" cy="0" r="12" fill={SKIN} />
+          <path d="M30 -12 a12 12 0 0 1 0 24 z" fill={CAP} />
+          <circle cx="31" cy="-4.5" r="1.7" fill={INK} />
+          <circle cx="31" cy="4.5" r="1.7" fill={INK} />
+          <path d="M23 -3.5 q -3 3.5 0 7" stroke={INK} strokeWidth="1.6" fill="none" strokeLinecap="round" />
+        </g>
+      ) : (
+        <g>
+          <circle cx="30" cy="0" r="12" fill={CAP} />
+          <path d="M20 0 h20" stroke="#fff" strokeWidth="2" opacity=".6" strokeLinecap="round" />
+          <ellipse cx="22" cy="-11" rx="3" ry="2.2" fill={SKIN} />
+          <ellipse cx="22" cy="11" rx="3" ry="2.2" fill={SKIN} />
+        </g>
+      )}
+    </g>
+  );
+}
+
+// Floats drift a little and turn slowly, the way a relaxed swimmer does.
+function Drift({ children, x, y }: { children: React.ReactNode; x: number; y: number }) {
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <g>
+        {children}
+        <animateTransform attributeName="transform" type="rotate" values="-4;4;-4" dur="6s" repeatCount="indefinite" />
+      </g>
+    </g>
+  );
+}
+
 function Scene({ scene }: { scene: SceneKey }) {
   switch (scene) {
     case "enter":
@@ -288,19 +370,21 @@ function Scene({ scene }: { scene: SceneKey }) {
     case "frontFloat":
       return (
         <g>
-          <Water />
-          <Bob x={150} y={68}>
-            <FlatKid arms="wide" kicking={false} />
-          </Bob>
+          <TopWater />
+          <Ripples x={160} y={65} />
+          <Drift x={160} y={65}>
+            <StarKidTop />
+          </Drift>
         </g>
       );
     case "backFloat":
       return (
         <g>
-          <Water />
-          <Bob x={150} y={66}>
-            <FlatKid arms="wide" kicking={false} faceUp />
-          </Bob>
+          <TopWater />
+          <Ripples x={160} y={65} />
+          <Drift x={160} y={65}>
+            <StarKidTop faceUp />
+          </Drift>
         </g>
       );
     case "glide":
