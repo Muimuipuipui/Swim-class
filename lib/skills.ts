@@ -47,41 +47,31 @@ function official(
 }
 
 export const LEVELS: Level[] = [
-  level("F1", 8, [
-    ["Happy to get in the pool", "enter"],
-    ["Splash face with water", "bubbles"],
-    ["Blow bubbles at the surface", "bubbles"],
-    ["Walk across the shallow end", "enter"],
-    ["Hold the wall and kick", "kick"],
+  // Foundation 1 to 5: the school's own Learn-to-Swim levels before SwimSafer Stage 1.
+  // Lessons are rough weekly counts: about 1 to 2 months for F1, F4 and F5, about 1 month for F2 and F3.
+  level("F1", 6, [
+    ["Bubbles", "bubbles"],
+    ["Face submersion", "underwater"],
+    ["Kicking with float", "kick"],
+    ["Kicking with face submersion", "kick"],
+    ["Games to build confidence", "enter"],
   ]),
-  level("F2", 8, [
-    ["Blow bubbles with face in", "bubbles"],
-    ["Put whole head under", "underwater"],
-    ["Front float with support", "frontFloat"],
-    ["Back float with support", "backFloat"],
-    ["Kick with a float", "kick"],
+  // F2 Independence (without a float). Ace Award after this level.
+  level("F2", 4, [
+    ["Rocket kicks, at least 2m", "glide"],
+    ["Front float, at least 10 seconds", "frontFloat"],
+    ["Back float, at least 10 seconds", "backFloat"],
+    ["Jumping into water", "jump"],
   ]),
-  level("F3", 8, [
-    ["Front float on own, 3 seconds", "frontFloat"],
-    ["Back float on own, 3 seconds", "backFloat"],
-    ["Push and glide on front", "glide"],
-    ["Stand up from a float", "frontFloat"],
-    ["Climb out on own", "exit"],
+  // F3 Survival skills.
+  level("F3", 4, [
+    ["Rocket kicks with breathing, at least 5m", "glide"],
+    ["Tread water, at least 10 seconds", "tread"],
+    ["Front float, then turn onto a back float", "roll"],
+    ["Jump in, tread water, then rocket kicks back to the wall", "jump"],
   ]),
-  level("F4", 8, [
-    ["Glide and kick on front, 3m", "glide"],
-    ["Glide and kick on back, 3m", "swimBack"],
-    ["Roll from front to back", "roll"],
-    ["Pick up a toy from chest-deep water", "underwater"],
-    ["Jump in and turn to the wall", "jump"],
-  ]),
-  level("F5", 8, [
-    ["Swim 5m on front", "swimFront"],
-    ["Swim 5m on back", "swimBack"],
-    ["Breathe while kicking", "kick"],
-    ["Tread water with a float", "tread"],
-    ["Slide in and return to the wall", "slide"],
-  ]),
+  level("F4", 6, [["Freestyle, at least 5m", "swimFront"]]),
+  level("F5", 6, [["Backstroke, at least 5m", "swimBack"]]),
   // https://swimsafer.com.sg/swimsafer-stage-1/
   official("S1", 14, "YBcsmu8-P6I", [
     ["Sequence 1A", "Slide in to enter the water", 16, 23],
