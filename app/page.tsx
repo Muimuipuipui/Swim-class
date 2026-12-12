@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import CoachNav from "./components/CoachNav";
 import { BUSINESS_NAME } from "../lib/brand";
@@ -53,7 +53,9 @@ function classesForDay(dayName: string, students: Student[]): ClassGroup[] {
         students: [student],
       });
   }
-  return Array.from(groups.values()).sort((a, b) => startMinutes(a.time) - startMinutes(b.time));
+  return Array.from(groups.values()).sort(
+    (a, b) => startMinutes(a.time) - startMinutes(b.time),
+  );
 }
 
 // The coach home screen: one lesson day, its classes, and Here / Away for each swimmer.
@@ -70,6 +72,9 @@ function Today() {
   const params = useSearchParams();
   const coach = useCoachData(dateFromKey(params.get("date")));
   const { selectedDate, attendance, roster, rosterStatus, saveError } = coach;
+  // Which class cards the coach opened or closed by hand, per day. Untouched cards follow the
+  // default: a class where everyone is marked folds to one line, the rest stay open.
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
 
   const pickDate = (date: Date) => {
     coach.setSelectedDate(date);
@@ -93,7 +98,11 @@ function Today() {
   const today = startOfDay(new Date());
   const isToday = sameDay(selectedDate, today);
   const dateKey = toDateKey(selectedDate);
-  const dayLabel = selectedDate.toLocaleDateString("en-SG", { weekday: "short", day: "numeric", month: "short" });
+  const dayLabel = selectedDate.toLocaleDateString("en-SG", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+  });
   const relative = isToday
     ? "Today"
     : sameDay(selectedDate, addDays(today, -1))
@@ -112,7 +121,11 @@ function Today() {
         </div>
         <div className="phone-body">
           <div className="day-bar">
-            <button className="round-btn" onClick={() => pickDate(addDays(selectedDate, -1))} aria-label="Previous day">
+            <button
+              className="round-btn"
+              onClick={() => pickDate(addDays(selectedDate, -1))}
+              aria-label="Previous day"
+            >
               ‹
             </button>
             <label className="day-bar-label">
@@ -122,21 +135,35 @@ function Today() {
                 type="date"
                 aria-label="Pick a day"
                 value={dateKey}
-                onChange={(e) => e.target.value && pickDate(fromDateKey(e.target.value))}
+                onChange={(e) =>
+                  e.target.value && pickDate(fromDateKey(e.target.value))
+                }
               />
             </label>
-            <button className="round-btn" onClick={() => pickDate(addDays(selectedDate, 1))} aria-label="Next day">
+            <button
+              className="round-btn"
+              onClick={() => pickDate(addDays(selectedDate, 1))}
+              aria-label="Next day"
+            >
               ›
             </button>
           </div>
           {!isToday && (
-            <button className="btn btn-outline btn-sm btn-block" style={{ marginBottom: 12 }} onClick={() => pickDate(today)}>
+            <button
+              className="btn btn-outline btn-sm btn-block"
+              style={{ marginBottom: 12 }}
+              onClick={() => pickDate(today)}
+            >
               Back to today
             </button>
           )}
 
           {saveError && (
-            <div className="acct-notice error" role="alert" onClick={() => coach.setSaveError(null)}>
+            <div
+              className="acct-notice error"
+              role="alert"
+              onClick={() => coach.setSaveError(null)}
+            >
               {saveError}
             </div>
           )}
@@ -147,8 +174,15 @@ function Today() {
             </div>
           ) : rosterStatus === "error" ? (
             <div className="card">
-              <p className="muted">Couldn&apos;t load swimmers. Check your connection and try again.</p>
-              <button className="btn btn-outline btn-sm" style={{ marginTop: 12 }} onClick={coach.retryRoster}>
+              <p className="muted">
+                Couldn&apos;t load swimmers. Check your connection and try
+                again.
+              </p>
+              <button
+                className="btn btn-outline btn-sm"
+                style={{ marginTop: 12 }}
+                onClick={coach.retryRoster}
+              >
                 Try again
               </button>
             </div>
@@ -158,72 +192,131 @@ function Today() {
             </div>
           ) : (
             classes.map((cls) => {
-              const marked = cls.students.filter((s) => attendance[s.id]?.status).length;
+              const marked = cls.students.filter(
+                (s) => attendance[s.id]?.status,
+              ).length;
               const allMarked = marked === cls.students.length;
+              const foldKey = `${dateKey}|${cls.key}`;
+              const isOpen = folds[foldKey] ?? !allMarked;
+              const setOpen = (value: boolean) =>
+                setFolds((prev) => ({ ...prev, [foldKey]: value }));
+              const here = cls.students.filter(
+                (s) => attendance[s.id]?.status === "present",
+              ).length;
+              const away = cls.students.filter(
+                (s) => attendance[s.id]?.status === "not_present",
+              ).length;
+              const summary =
+                cls.students.length === 1
+                  ? `${cls.students[0].name} · ${here ? "Here" : away ? "Away" : "Not marked"}`
+                  : [here && `${here} here`, away && `${away} away`]
+                      .filter(Boolean)
+                      .join(" · ") || "Not marked";
               return (
-                <div key={cls.key} className="today-class">
-                  <div className="today-class-head">
+                <div
+                  key={cls.key}
+                  className={`today-class${isOpen ? "" : " folded"}`}
+                >
+                  <button
+                    className="today-class-head"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpen(!isOpen)}
+                  >
                     <div>
                       <div className="today-class-time">{cls.time}</div>
                       <div className="today-class-meta">
                         {cls.location}
-                        {cls.students.length > 1 ? ` · ${cls.students.length} swimmers` : ""}
+                        {isOpen
+                          ? cls.students.length > 1
+                            ? ` · ${cls.students.length} swimmers`
+                            : ""
+                          : ` · ${summary}`}
                       </div>
                     </div>
-                    <span className={`class-progress${allMarked ? " done" : ""}`}>
-                      {allMarked ? "Done" : `${marked} of ${cls.students.length}`}
-                    </span>
-                  </div>
-                  <div style={{ marginTop: 8 }}>
-                    {cls.students.map((student) => {
-                      const status = attendance[student.id]?.status;
-                      return (
-                        <div className="today-kid" key={student.id}>
-                          <Link
-                            className="today-kid-name"
-                            href={`/student?id=${encodeURIComponent(student.id)}&date=${dateKey}`}
-                          >
-                            <b>{student.name}</b>
-                            <span>{levelName(coach.levelOf(student))}</span>
-                          </Link>
-                          <LevelBar
-                            code={coach.levelOf(student)}
-                            stages={coach.ticks[student.id]}
-                          />
-                          <div className="hb">
-                            <button
-                              className={`status-btn${status === "present" ? " on-present" : ""}`}
-                              aria-pressed={status === "present"}
-                              onClick={() => coach.markPresent(student.id)}
-                            >
-                              Here
-                            </button>
-                            <button
-                              className={`status-btn${status === "not_present" ? " on-not_present" : ""}`}
-                              aria-pressed={status === "not_present"}
-                              onClick={() => coach.markNotPresent(student.id)}
-                            >
-                              Away
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {cls.students.length > 1 && (
-                    <div className="today-class-foot">
-                      <button className="link-btn" onClick={() => coach.markAllPresent(cls.students)}>
-                        Everyone here
-                      </button>
-                      <button
-                        className="link-btn quiet"
-                        onClick={() => {
-                          if (window.confirm("Cancel this class? Everyone is marked away.")) coach.cancelClass(cls.students);
-                        }}
+                    <span className="today-class-right">
+                      <span
+                        className={`class-progress${allMarked ? " done" : ""}`}
                       >
-                        Cancel class
-                      </button>
-                    </div>
+                        {allMarked
+                          ? "Done"
+                          : `${marked} of ${cls.students.length}`}
+                      </span>
+                      <span className="today-class-chev" aria-hidden="true">
+                        {isOpen ? "▴" : "▾"}
+                      </span>
+                    </span>
+                  </button>
+                  {isOpen && (
+                    <>
+                      <div style={{ marginTop: 8 }}>
+                        {cls.students.map((student) => {
+                          const status = attendance[student.id]?.status;
+                          return (
+                            <div className="today-kid" key={student.id}>
+                              <Link
+                                className="today-kid-name"
+                                href={`/student?id=${encodeURIComponent(student.id)}&date=${dateKey}`}
+                              >
+                                <b>{student.name}</b>
+                                <span>{levelName(coach.levelOf(student))}</span>
+                              </Link>
+                              <LevelBar
+                                code={coach.levelOf(student)}
+                                stages={coach.ticks[student.id]}
+                              />
+                              <div className="hb">
+                                <button
+                                  className={`status-btn${status === "present" ? " on-present" : ""}`}
+                                  aria-pressed={status === "present"}
+                                  onClick={() => {
+                                    setOpen(true);
+                                    coach.markPresent(student.id);
+                                  }}
+                                >
+                                  Here
+                                </button>
+                                <button
+                                  className={`status-btn${status === "not_present" ? " on-not_present" : ""}`}
+                                  aria-pressed={status === "not_present"}
+                                  onClick={() => {
+                                    setOpen(true);
+                                    coach.markNotPresent(student.id);
+                                  }}
+                                >
+                                  Away
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {cls.students.length > 1 && (
+                        <div className="today-class-foot">
+                          <button
+                            className="link-btn"
+                            onClick={() => {
+                              setOpen(true);
+                              coach.markAllPresent(cls.students);
+                            }}
+                          >
+                            Everyone here
+                          </button>
+                          <button
+                            className="link-btn quiet"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  "Cancel this class? Everyone is marked away.",
+                                )
+                              )
+                                coach.cancelClass(cls.students);
+                            }}
+                          >
+                            Cancel class
+                          </button>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               );
@@ -243,7 +336,13 @@ function Today() {
 
 // A slim bar between the name and Here / Away: how close this swimmer is to the next level.
 // Dark fill = skills passed at test standard, light fill = skills started but not passed yet.
-function LevelBar({ code, stages }: { code: string; stages?: Map<string, number> }) {
+function LevelBar({
+  code,
+  stages,
+}: {
+  code: string;
+  stages?: Map<string, number>;
+}) {
   const level = levelFor(code);
   if (!level || level.skills.length === 0) return null;
   const total = level.skills.length;
@@ -260,11 +359,20 @@ function LevelBar({ code, stages }: { code: string; stages?: Map<string, number>
   return (
     <div className="level-bar" title={label} aria-label={label} role="img">
       <div className="level-bar-track">
-        <span className="level-bar-started" style={{ width: `${((passed + started) / total) * 100}%` }} />
-        <span className="level-bar-passed" style={{ width: `${(passed / total) * 100}%` }} />
+        <span
+          className="level-bar-started"
+          style={{ width: `${((passed + started) / total) * 100}%` }}
+        />
+        <span
+          className="level-bar-passed"
+          style={{ width: `${(passed / total) * 100}%` }}
+        />
       </div>
-      <span className="level-bar-text">{left === 0 ? "Ready to move up" : `${left} skill${left === 1 ? "" : "s"} left`}</span>
+      <span className="level-bar-text">
+        {left === 0
+          ? "Ready to move up"
+          : `${left} skill${left === 1 ? "" : "s"} left`}
+      </span>
     </div>
   );
 }
-
