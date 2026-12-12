@@ -121,3 +121,18 @@ button.tree-strip-dot::after{content:""; position:absolute; inset:-9px -3px;}
 .tree-levelview-head strong{font-weight:600;}
 .tree-back{border:2px solid var(--line); background:#fff; color:var(--teal-dark); border-radius:99px; padding:6px 12px; min-height:40px; font:inherit; font-size:13px; font-weight:800; cursor:pointer; white-space:nowrap;}
 .tree-pathtag{font-size:11px; font-weight:800; opacity:.8;}
+
+/* two rows of level dots, so each dot has room */
+.tree-strip-row{margin:0 0 10px;}
+.tree-strip-label{display:block; font-size:11px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:var(--slate); margin:0 0 6px 2px;}
+.tree-strip-row .tree-strip{margin:0 0 4px; max-width:100%;}
+.tree-strip-row .tree-strip-dot{width:34px; height:34px; font-size:12px;}
+.tree-strip-row .tree-strip-dot.now{width:40px; height:40px; font-size:13px;}
+.tree-strip-row .tree-strip-line{min-width:8px;}
+.tree-strip-row:last-of-type{margin-bottom:14px;}
+.tree-levelview .tree-back{margin:2px 0 10px;}
+.tree-levelview-head{justify-content:flex-start; flex-wrap:wrap; font-family:var(--font-display); font-size:20px;}
+.tree-goal-sub{font-family:var(--font-body); font-size:13px; font-weight:700; color:var(--slate);}
+.badge-medal.small .badge-tick{width:20px; height:20px; font-size:11px; right:-6px; bottom:-6px;}
+.badge-medal.locked{background:#EEF3F4 !important; filter:grayscale(1); opacity:.5; border:3px dashed #B9CDD0; box-shadow:none;}
+.tree-levelview-head .tree-tag{font-size:12px;}
