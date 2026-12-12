@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../lib/supabase";
 import { isOwnerEmail } from "../lib/auth";
-import { levelName, toDateKey, longDate, recentHistoryStart } from "../lib/display";
+import { levelName, toDateKey, fromDateKey, longDate, recentHistoryStart } from "../lib/display";
 import { LESSON_NOTE_MAX_LENGTH } from "../lib/notes";
 import { loadStudents, type Student } from "../lib/roster";
 import CoachSkills from "./components/CoachSkills";
@@ -143,6 +143,9 @@ export default function Home() {
   // Dated record of every skill step (one entry per skill per lesson day), and every note.
   const [history, setHistory] = useState<Record<string, SkillEvent[]>>({});
   const [allNotes, setAllNotes] = useState<Record<string, Record<string, string>>>({});
+  // Starting point mode: skill taps are saved the day before the swimmer's first
+  // recorded lesson, so they show where the swimmer already was, not progress in a lesson.
+  const [startMode, setStartMode] = useState(false);
 
   useEffect(() => {
     if (!authChecked) return;
@@ -263,10 +266,19 @@ export default function Home() {
     return (presentDates[studentId] ?? []).filter((d) => d >= startedOn && d < todayKey).length;
   };
 
+  // The starting point date for a swimmer: the day before their first recorded lesson
+  // (or before the open day, if they have no lessons yet). No lesson falls on it.
+  const startingKey = (studentId: string) => {
+    const first = [...(markedDates[studentId] ?? [])].sort()[0];
+    const open = toDateKey(selectedDate);
+    const from = first && first < open ? first : open;
+    return toDateKey(addDays(fromDateKey(from), -1));
+  };
+
   // Log one step for the open lesson only. Going back to the step they were already
   // on removes that day's mark, so an earlier lesson is not rewritten.
   const setSkill = (studentId: string, skillId: string, stage: number) => {
-    const date = toDateKey(selectedDate);
+    const date = startMode ? startingKey(studentId) : toDateKey(selectedDate);
     const prevHistory = history[studentId] ?? [];
     const prevTicks = ticks[studentId] ?? new Map();
     const before = stageBefore(prevHistory, skillId, date);
@@ -608,6 +620,22 @@ export default function Home() {
           {(
             <>
               <div className="day-heading">{longDate(selectedDate)}</div>
+              <div style={{ display: "flex", justifyContent: "flex-end", margin: "-4px 0 10px" }}>
+                <button
+                  className={`btn btn-sm${startMode ? "" : " btn-outline"}`}
+                  aria-pressed={startMode}
+                  onClick={() => setStartMode((on) => !on)}
+                >
+                  {startMode ? "Done setting starting points" : "Set starting points"}
+                </button>
+              </div>
+              {startMode && (
+                <div className="acct-notice" role="status">
+                  Starting points: tap the skills each swimmer could already do before their
+                  first lesson here. They are saved the day before that lesson, so they show as
+                  where the swimmer started, not as progress in any lesson.
+                </div>
+              )}
               {rosterStatus === "loading" ? (
                 <div className="card">
                   <p className="muted">Loading swimmers…</p>
@@ -742,7 +770,7 @@ export default function Home() {
                                   Away
                                 </button>
                               </div>
-                              {entry?.status !== "not_present" && (
+                              {(startMode || entry?.status !== "not_present") && (
                                 <CoachSkills
                                   studentId={student.id}
                                   name={student.name}
@@ -754,7 +782,7 @@ export default function Home() {
                                   history={history[student.id] ?? []}
                                   lessonDates={markedDates[student.id] ?? []}
                                   lessonNotes={allNotes[student.id] ?? {}}
-                                  today={toDateKey(selectedDate)}
+                                  today={startMode ? startingKey(student.id) : toDateKey(selectedDate)}
                                   parentEmail={parentEmails[student.id] ?? ""}
                                   onSetSkill={(skillId, stage) => setSkill(student.id, skillId, stage)}
                                   onSaveNote={(note) => saveNote(student.id, note)}
