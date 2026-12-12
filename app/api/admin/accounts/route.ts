@@ -81,7 +81,8 @@ export async function GET(req: NextRequest) {
 
     // Kids whose parent email has no login yet.
     const loginEmails = new Set(users.map((u) => norm(u.email)));
-    const waiting = kids.filter((k) => norm(k.email) && !loginEmails.has(norm(k.email)));
+    // Every kid whose parent can't log in: no parent email yet, or an email with no login.
+    const waiting = kids.filter((k) => !norm(k.email) || !loginEmails.has(norm(k.email)));
 
     return NextResponse.json({ accounts, kids, waiting });
   } catch (err) {

@@ -444,3 +444,11 @@ input, textarea{font-size:16px;}
 .pm-btn.minus{background:var(--white); border:1.5px solid var(--line); color:var(--slate);}
 .pm-btn.plus{background:var(--teal); border:none; color:#fff;}
 .pm-btn:disabled{opacity:.35; cursor:default;}
+
+/* Parent accounts: family cards with initials */
+.avatars{display:inline-flex; flex-shrink:0;}
+.avatar{width:36px; height:36px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; color:#fff; font-family:var(--font-display); font-weight:600; font-size:16px; border:2px solid #fff; text-shadow:0 1px 1px rgba(0,0,0,.15);}
+.avatar + .avatar{margin-left:-12px;}
+.family-card{display:flex; align-items:center; gap:12px; padding:14px; margin-bottom:10px;}
+.acct-toggle{display:flex; align-items:center; gap:12px; width:100%; background:none; border:none; padding:0; font:inherit; color:inherit; cursor:pointer;}
+.acct-toggle .chev{color:var(--teal); font-weight:800;}
