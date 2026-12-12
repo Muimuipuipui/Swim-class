@@ -27,6 +27,7 @@ type StudentOption = {
   level: string;
   location: string;
   level_started_on?: string | null;
+  email?: string | null;
 };
 
 type AttendanceRecord = {
@@ -73,6 +74,8 @@ export default function ParentPage() {
   const [studentData, setStudentData] = useState<Record<string, StudentData>>({});
   const [selectedChildId, setSelectedChildId] = useState<string | null>(null);
   const [showAllLessons, setShowAllLessons] = useState(false);
+  // The coach can pick one parent's login to see exactly what that parent sees.
+  const [asParent, setAsParent] = useState("");
   const [openSkill, setOpenSkill] = useState<string | null>(null);
   const [openLesson, setOpenLesson] = useState<string | null>(null);
   // Sections start folded so parents see every header and its summary first.
@@ -121,7 +124,7 @@ export default function ParentPage() {
         query.ilike("email", userEmail.replace(/[%_\\]/g, (ch) => `\\${ch}`));
       const withLevel = supabase
         .from("students")
-        .select("id, name, programme, day, time, level, location, level_started_on")
+        .select("id, name, programme, day, time, level, location, level_started_on, email")
         .order("name");
       const result = await (isCoach ? withLevel : ownChildren(withLevel));
       if (!result.error) return result;
@@ -259,7 +262,20 @@ export default function ParentPage() {
     );
   }
 
-  const child = students.find((s) => s.id === selectedChildId) ?? null;
+  // Parents with a login, for the coach's "view as" picker: one entry per email.
+  const parentOptions = Array.from(
+    students.reduce((map, s) => {
+      const email = (s.email ?? "").trim().toLowerCase();
+      if (email) map.set(email, [...(map.get(email) ?? []), s.name]);
+      return map;
+    }, new Map<string, string[]>())
+  ).map(([email, names]) => ({ email, label: `${names.join(", ")} (${email})` }));
+  // The swimmers on screen: all of them, or only the picked parent's children.
+  const shown =
+    isCoach && asParent
+      ? students.filter((s) => (s.email ?? "").trim().toLowerCase() === asParent)
+      : students;
+  const child = shown.find((s) => s.id === selectedChildId) ?? shown[0] ?? null;
   const data = child ? studentData[child.id] : undefined;
   const attendance = data?.attendance ?? [];
   const loaded = data?.attendance !== undefined;
@@ -328,7 +344,26 @@ export default function ParentPage() {
       <div className="phone">
         {isCoach && (
           <div className="preview-bar">
-            <span>Parent view: this is what parents see</span>
+            <span style={{ display: "flex", flexDirection: "column", gap: "6px", minWidth: 0 }}>
+                <span>Parent view: this is what parents see</span>
+                <select
+                  aria-label="See the site as this parent"
+                  value={asParent}
+                  onChange={(e) => {
+                    setAsParent(e.target.value);
+                    setSelectedChildId(null);
+                    setShowAllLessons(false);
+                  }}
+                  style={{ maxWidth: "100%", fontSize: "13px", padding: "4px 6px", borderRadius: "8px" }}
+                >
+                  <option value="">All swimmers</option>
+                  {parentOptions.map((p) => (
+                    <option key={p.email} value={p.email}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </span>
             <Link href="/" className="preview-back">‹ Back to coach</Link>
           </div>
         )}
@@ -342,8 +377,8 @@ export default function ParentPage() {
         </div>
         <div className="phone-body">
           <h1 className="page-title">
-            {child && (students.length === 1 || isCoach)
-              ? `${firstName(child.name)}'s swimming`
+            {child && (shown.length === 1 || (isCoach && !asParent))
+              ? `${child.name}'s swimming`
               : "Your swimmers"}
           </h1>
           {students.length === 0 ? (
@@ -355,9 +390,9 @@ export default function ParentPage() {
             </div>
           ) : (
             <>
-              {students.length > 1 && (
+              {shown.length > 1 && (
                 <div className="child-tabs">
-                  {students.map((student) => (
+                  {shown.map((student) => (
                     <button
                       key={student.id}
                       className={`child-tab${
@@ -368,7 +403,7 @@ export default function ParentPage() {
                         setShowAllLessons(false);
                       }}
                     >
-                      <div className="cname">{firstName(student.name)}</div>
+                      <div className="cname">{student.name}</div>
                       <div className="clevel">{levelName(student.level)}</div>
                     </button>
                   ))}
