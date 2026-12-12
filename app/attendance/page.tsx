@@ -109,7 +109,7 @@ export default function AttendancePage() {
         setRosterStatus("error");
         return;
       }
-      setStudents(result.students);
+      setStudents(result.students.filter((s) => !s.stoppedOn));
       setRosterStatus("ready");
     });
     return () => {

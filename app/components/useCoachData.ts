@@ -481,7 +481,10 @@ export function useCoachData(initialDate?: Date) {
     attendance,
     saveError,
     setSaveError,
-    roster,
+    // Swimmers still having lessons; everyone includes the ones who stopped.
+    roster: roster.filter((s) => !s.stoppedOn),
+    everyone: roster,
+    reloadRoster: () => setRosterNonce((n) => n + 1),
     rosterStatus,
     retryRoster: () => {
       setRosterStatus("loading");
