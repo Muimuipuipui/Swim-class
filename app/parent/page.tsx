@@ -391,7 +391,16 @@ export default function ParentPage() {
           ) : (
             <>
               {shown.length > 1 && (
-                <div className="child-tabs">
+                <div
+                    className="child-tabs"
+                    onWheel={(e) => {
+                      // Mouse wheels scroll up and down; turn that into sideways scrolling here.
+                      const row = e.currentTarget;
+                      if (row.scrollWidth > row.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                        row.scrollLeft += e.deltaY;
+                      }
+                    }}
+                  >
                   {shown.map((student) => (
                     <button
                       key={student.id}
