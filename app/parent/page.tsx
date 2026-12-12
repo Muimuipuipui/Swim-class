@@ -9,6 +9,7 @@ import Brand from "../components/Brand";
 import SkillRow from "../components/SkillRow";
 import Section from "../components/Section";
 import Fold from "../components/Fold";
+import ParentSkillTree from "../components/ParentSkillTree";
 import { DONE, changeOnDate, groupByPart, levelFor, stageSummary, type SkillEvent } from "../../lib/skills";
 import {
   levelName,
@@ -554,6 +555,17 @@ export default function ParentPage() {
                       ))}
                     </Section>
                   )}
+
+                  <ParentSkillTree
+                    key={child.id}
+                    childId={child.id}
+                    childName={child.name}
+                    levelCode={child.level}
+                    stageOf={stageOf}
+                    attendance={attendance}
+                    ready={loaded}
+                    isCoach={isCoach}
+                  />
 
                   <div className="notice-card" style={{ marginTop: "14px" }}>
                     <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--sun-ink)" }}>
