@@ -35,7 +35,6 @@ type Props = {
   view: "lesson" | "progress" | "history";
 };
 
-const SHOW_NEXT = 3;
 
 // The coach's per-swimmer panel: where they should be, one-tap skill ticks, one short note.
 export default function CoachSkills({
@@ -59,8 +58,6 @@ export default function CoachSkills({
   const [draft, setDraft] = useState(note);
   const [savedNote, setSavedNote] = useState(note);
   const [openLesson, setOpenLesson] = useState<string | null>(null);
-  // The lesson card starts with the next few skills; the coach can open every skill left to learn.
-  const [showAllTodo, setShowAllTodo] = useState(false);
   if (savedNote !== note) {
     // A different day was picked: show that day's note.
     setSavedNote(note);
@@ -76,10 +73,6 @@ export default function CoachSkills({
   const allDone = done === total;
   const pace = paceFor(level, done, lessonsAtLevel);
   const next = nextLevel(level.code);
-  // "Teach next": skills already under way first, then new ones.
-  const todo = level.skills
-    .filter((s) => stageOf(s.id) < DONE)
-    .sort((a, b) => stageOf(b.id) - stageOf(a.id));
   const day = (key: string) => fromDateKey(key).toLocaleDateString("en-SG", { day: "numeric", month: "short" });
   const lessonTitle = today === toDateKey(new Date()) ? "Today's lesson" : `${day(today)} lesson`;
 
@@ -101,25 +94,28 @@ export default function CoachSkills({
   });
   const movedUp = dayChanges.filter((c) => c.to > c.from).length;
   const wentBack = dayChanges.filter((c) => c.to < c.from).length;
-  const movedToday = dayChanges.map((c) => c.skillId);
-  // Skills moved today plus what to teach next, kept in curriculum order so nothing jumps while tapping.
-  // Skip anything already at Test standard before this lesson (unless it went back today).
-  const nextUp = new Set(
-    todo
-      .filter((s) => !movedToday.includes(s.id) && stageBefore(history, s.id, today) < DONE)
-      .slice(0, showAllTodo ? undefined : SHOW_NEXT)
-      .map((s) => s.id),
-  );
-  const todayList = level.skills.filter((s) => {
-    const prior = stageBefore(history, s.id, today);
-    if (movedToday.includes(s.id)) {
-      const change = dayChanges.find((c) => c.skillId === s.id);
-      // Already mastered before today and only stayed at done — don't keep it in the lesson card.
-      if (prior >= DONE && change && change.to >= DONE && change.from >= DONE) return false;
-      return true;
-    }
-    return nextUp.has(s.id);
-  });
+  // The lesson card: every skill not yet at Test standard before this lesson (plus any
+  // that changed today), in SwimSafer sections. The section with the next skill starts open.
+  const inLesson = (skillId: string) =>
+    stageBefore(history, skillId, today) < DONE || dayChanges.some((c) => c.skillId === skillId);
+  const lessonGroups = groupByPart(level.skills);
+  const firstOpen = lessonGroups.findIndex((g) => g.skills.some((sk) => stageBefore(history, sk.id, today) < DONE));
+  const groupSummary = (skills: typeof level.skills) => {
+    const passed = skills.filter((sk) => stageBefore(history, sk.id, today) >= DONE).length;
+    const going = skills.filter((sk) => {
+      const st = stageOn(history, sk.id, today) ?? stageBefore(history, sk.id, today);
+      return st > 0 && st < DONE;
+    }).length;
+    const up = skills.filter((sk) => dayChanges.some((c) => c.skillId === sk.id && c.to > c.from)).length;
+    return [
+      `${skills.length} ${skills.length === 1 ? "skill" : "skills"}`,
+      passed && `${passed} passed`,
+      going && `${going} under way`,
+      up && `${up} up today`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
 
   // The message parents get: what moved today, the note, and a link to see more.
   const summary = () => {
@@ -147,7 +143,7 @@ export default function CoachSkills({
     return `${STAGES[latest.stage]} since ${day(latest.date)}`;
   };
 
-  // Logging only touches the open lesson. The full list is where they are now.
+  // Logging only touches the open lesson. One slim row per skill: name, bars, − and +.
   const lessonSkill = (skill: (typeof level.skills)[number]) => {
     const prior = stageBefore(history, skill.id, today);
     const logged = stageOn(history, skill.id, today);
@@ -155,30 +151,28 @@ export default function CoachSkills({
     const changed = logged !== null && logged !== prior;
     const direction = changed ? (logged! > prior ? "up" : "down") : "";
     return (
-      <div key={skill.id} className={`lesson-skill${direction ? ` ${direction}` : ""}`}>
-        <div className="lesson-skill-top">
-          <span className="lesson-skill-name">{skill.label}</span>
-          {/* Grey = already had, green = grew, red = went back — same as parent view. */}
-          <StageMeter stage={now} from={changed ? prior : undefined} label />
-        </div>
-        <div className="step-row">
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            disabled={now <= 0}
-            onClick={() => onSetSkill(skill.id, now - 1)}
-          >
-            Went back
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            disabled={now >= DONE}
-            onClick={() => onSetSkill(skill.id, now + 1)}
-          >
-            Moved up
-          </button>
-        </div>
+      <div key={skill.id} className={`lesson-row${direction ? ` ${direction}` : ""}`}>
+        <span className="lesson-row-name">{skill.label}</span>
+        {/* Grey = already had, green = grew, red = went back — same as parent view. */}
+        <StageMeter stage={now} from={changed ? prior : undefined} />
+        <button
+          type="button"
+          className="pm-btn minus"
+          aria-label={`${skill.label}: went back`}
+          disabled={now <= 0}
+          onClick={() => onSetSkill(skill.id, now - 1)}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className="pm-btn plus"
+          aria-label={`${skill.label}: moved up`}
+          disabled={now >= DONE}
+          onClick={() => onSetSkill(skill.id, now + 1)}
+        >
+          +
+        </button>
       </div>
     );
   };
@@ -240,22 +234,15 @@ export default function CoachSkills({
               : "Nothing logged yet"}
           </span>
         </div>
-        <p className="skills-hint">These are the next skills to teach. Each time you tap Moved up, the next skill joins the list. Green bar = grew this lesson. Grey = already had. Red = went back. Earlier lessons stay as they were.</p>
-        {todayList.map(lessonSkill)}
-        {(() => {
-          const left = todo.filter((s) => stageBefore(history, s.id, today) < DONE && !todayList.includes(s)).length;
-          if (showAllTodo)
-            return (
-              <button type="button" className="btn btn-outline btn-sm btn-block" onClick={() => setShowAllTodo(false)}>
-                Show only the next {SHOW_NEXT}
-              </button>
-            );
-          return left > 0 ? (
-            <button type="button" className="btn btn-outline btn-sm btn-block" onClick={() => setShowAllTodo(true)}>
-              Show {left} more {left === 1 ? "skill" : "skills"} to teach
-            </button>
-          ) : null;
-        })()}
+        <p className="skills-hint">Tap + when a skill moves up a step, − if it went back. Passed skills are hidden.</p>
+        {lessonGroups.map((g, i) => {
+          const rows = g.skills.filter((sk) => inLesson(sk.id));
+          return (
+            <Fold key={g.part} title={g.part} summary={groupSummary(g.skills)} defaultOpen={i === firstOpen}>
+              {rows.length ? rows.map(lessonSkill) : <p className="muted" style={{ padding: "8px 12px" }}>All passed.</p>}
+            </Fold>
+          );
+        })}
         <div className="note-row">
           <textarea
             id={`note-${studentId}`}
