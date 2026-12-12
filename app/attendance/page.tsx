@@ -195,7 +195,6 @@ export default function AttendancePage() {
   return (
     <div className="stage">
       <div className="phone">
-        <CoachNav />
         <div className="phone-header">
           <div>
             <h2>Attendance</h2>
@@ -341,6 +340,7 @@ export default function AttendancePage() {
           </div>
           )}
         </div>
+        <CoachNav />
       </div>
     </div>
   );

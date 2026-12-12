@@ -31,6 +31,8 @@ type Props = {
   onSetSkill: (skillId: string, stage: number) => void;
   onSaveNote: (note: string) => void;
   onMoveUp: (nextCode: string) => void;
+  // Which part of the swimmer screen to show: the lesson being logged, every skill, or past lessons.
+  view: "lesson" | "progress" | "history";
 };
 
 const SHOW_NEXT = 3;
@@ -52,6 +54,7 @@ export default function CoachSkills({
   onSetSkill,
   onSaveNote,
   onMoveUp,
+  view,
 }: Props) {
   const [draft, setDraft] = useState(note);
   const [savedNote, setSavedNote] = useState(note);
@@ -194,6 +197,7 @@ export default function CoachSkills({
 
   return (
     <div className="coach-skills">
+      {view !== "history" && (<>
       <div className="pace-row">
         <div>
           <div className="pace-lesson">
@@ -222,6 +226,9 @@ export default function CoachSkills({
         </button>
       )}
 
+      </>)}
+
+      {view === "lesson" && (
       <div className="today-log">
         <div className="today-log-head">
           <span className="today-log-title">{lessonTitle}</span>
@@ -278,24 +285,26 @@ export default function CoachSkills({
           </a>
         </div>
       </div>
+      )}
 
-      <Fold title={`All ${total} skills`} summary={stageSummary(level.skills, stageOf)}>
-        <p className="skills-hint">Where they are now. Log a change in the lesson above. That does not edit an earlier lesson.</p>
-        {groupByPart(level.skills).map((g) => (
-          <Fold key={g.part} title={g.part} summary={stageSummary(g.skills, stageOf)}>
-            {g.skills.map(skillStatus)}
-          </Fold>
-        ))}
-      </Fold>
+      {view === "progress" && (
+        <>
+          <p className="skills-hint">Where {name} is now, by SwimSafer section. Log a change on the This lesson tab. That does not edit an earlier lesson.</p>
+          {groupByPart(level.skills).map((g) => (
+            <Fold key={g.part} title={g.part} summary={stageSummary(g.skills, stageOf)}>
+              {g.skills.map(skillStatus)}
+            </Fold>
+          ))}
+        </>
+      )}
 
-      <Fold
-        title="Lesson history"
-        summary={
-          lessonDays.length
-            ? `${lessonDays.length} ${lessonDays.length === 1 ? "lesson" : "lessons"} · last ${shortDate(fromDateKey(lessonDays[0]))}`
-            : "No lessons logged yet"
-        }
-      >
+      {view === "history" && (
+      <>
+        <p className="skills-hint">
+          {lessonDays.length
+            ? `${lessonDays.length} ${lessonDays.length === 1 ? "lesson" : "lessons"} · last ${shortDate(fromDateKey(lessonDays[0]))}. Tap a day to see what moved.`
+            : "No lessons logged yet."}
+        </p>
         {lessonDays.map((date) => {
           const changes = realChanges(date);
           const up = changes.filter((c) => c.to > c.from).length;
@@ -331,7 +340,8 @@ export default function CoachSkills({
             </div>
           );
         })}
-      </Fold>
+      </>
+      )}
 
     </div>
   );
