@@ -10,6 +10,8 @@ export type Student = {
   location: string;
   email: string | null;
   levelStartedOn: string | null;
+  // Set when lessons stopped (YYYY-MM-DD). Hidden from Today and Students, history kept.
+  stoppedOn: string | null;
 };
 
 type StudentRow = {
@@ -22,6 +24,7 @@ type StudentRow = {
   location: string | null;
   email: string | null;
   level_started_on?: string | null;
+  stopped_on?: string | null;
 };
 
 function toStudent(row: StudentRow): Student {
@@ -35,27 +38,26 @@ function toStudent(row: StudentRow): Student {
     location: row.location ?? "",
     email: row.email ?? null,
     levelStartedOn: row.level_started_on ?? null,
+    stoppedOn: row.stopped_on ?? null,
   };
 }
 
-// One roster read for the coach and attendance pages. Falls back if
-// level_started_on has not been added yet.
+// One roster read for the coach and attendance pages.
 export async function loadStudents(): Promise<{ students: Student[] } | { error: string }> {
-  const full = await supabase
-    .from("students")
-    .select("id, name, programme, day, time, level, location, email, level_started_on")
-    .order("name");
-
-  const result = full.error
-    ? await supabase
-        .from("students")
-        .select("id, name, programme, day, time, level, location, email")
-        .order("name")
-    : full;
-
-  if (result.error || !result.data) {
-    return { error: "Couldn't load swimmers. Check your connection and try again." };
+  // Newest columns first; fall back for a database that doesn't have them yet.
+  const columns = [
+    "id, name, programme, day, time, level, location, email, level_started_on, stopped_on",
+    "id, name, programme, day, time, level, location, email, level_started_on",
+    "id, name, programme, day, time, level, location, email",
+  ];
+  for (const cols of columns) {
+    const result = await supabase.from("students").select(cols).order("name");
+    if (!result.error && result.data) {
+      return { students: (result.data as unknown as StudentRow[]).map(toStudent) };
+    }
   }
-
-  return { students: (result.data as StudentRow[]).map(toStudent) };
+  return { error: "Couldn't load swimmers. Check your connection and try again." };
 }
+
+// Swimmers still having lessons.
+export const active = (s: Student) => !s.stoppedOn;

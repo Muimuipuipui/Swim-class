@@ -5,7 +5,10 @@ import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import CoachNav from "../components/CoachNav";
 import CoachSkills from "../components/CoachSkills";
-import { levelName, toDateKey } from "../../lib/display";
+import ClassPicker from "../components/ClassPicker";
+import { supabase } from "../../lib/supabase";
+import { shortDays, slotKey, type ClassSlot } from "../../lib/classes";
+import { levelName, shortDate, fromDateKey, toDateKey } from "../../lib/display";
 import { dateFromKey, sameDay, startOfDay, useCoachData } from "../components/useCoachData";
 
 type View = "lesson" | "progress" | "history";
@@ -27,6 +30,11 @@ function StudentPage() {
   const studentId = params.get("id") ?? "";
   const cameFrom = params.get("from") ?? "";
   const [view, setView] = useState<View>("lesson");
+  // Changing class: the picked class while the picker is open.
+  const [moving, setMoving] = useState(false);
+  const [moveTo, setMoveTo] = useState<ClassSlot | null>(null);
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   if (!coach.authChecked || coach.rosterStatus === "loading") {
     return (
@@ -45,7 +53,7 @@ function StudentPage() {
   const isToday = sameDay(selectedDate, startOfDay(new Date()));
   const backHref = cameFrom === "students" ? "/students" : isToday ? "/" : `/?date=${dateKey}`;
   const backLabel = cameFrom === "students" ? "‹ Students" : isToday ? "‹ Today" : "‹ Classes";
-  const student = coach.roster.find((s) => s.id === studentId);
+  const student = coach.everyone.find((s) => s.id === studentId);
 
   if (!student) {
     return (
@@ -70,6 +78,29 @@ function StudentPage() {
     );
   }
 
+  const saveStudent = async (changes: Record<string, string | null>, failText: string) => {
+    setBusy(true);
+    const { data, error } = await supabase.from("students").update(changes).eq("id", student.id).select("id");
+    setBusy(false);
+    if (error || !data?.length) {
+      console.error("Failed to update swimmer:", error);
+      coach.setSaveError(failText);
+      return false;
+    }
+    coach.reloadRoster();
+    return true;
+  };
+  const moveClass = async (to: ClassSlot) => {
+    if (await saveStudent({ ...to }, `${student.name} didn't move. Check your connection and try again.`)) setMoving(false);
+  };
+  const setStopped = async (on: string | null) => {
+    const ok = await saveStudent(
+      { stopped_on: on },
+      on ? `Couldn't stop ${student.name}'s lessons. Try again.` : `Couldn't bring ${student.name} back. Try again.`,
+    );
+    if (ok) setConfirmStop(false);
+  };
+
   const status = coach.attendance[student.id]?.status;
   const dayLabel = isToday
     ? "today"
@@ -82,13 +113,69 @@ function StudentPage() {
           <Link className="back" href={backHref}>{backLabel}</Link>
           <h2>{student.name}</h2>
           <div className="sub">
-            {levelName(coach.levelOf(student))} · {student.time} at {student.location}
+            {levelName(coach.levelOf(student))}
           </div>
         </div>
         <div className="phone-body">
           {coach.saveError && (
             <div className="acct-notice error" role="alert" onClick={() => coach.setSaveError(null)}>
               {coach.saveError}
+            </div>
+          )}
+
+          {student.stoppedOn && (
+            <div className="acct-notice ok" role="status" style={{ marginTop: 0, marginBottom: 12 }}>
+              {student.name}&apos;s lessons stopped on {shortDate(fromDateKey(student.stoppedOn))}. Their history is kept.
+              <button className="btn btn-sm btn-primary btn-block" style={{ marginTop: 8 }} disabled={busy} onClick={() => setStopped(null)}>
+                Bring {student.name} back
+              </button>
+            </div>
+          )}
+
+          <div className="card class-row">
+            <div style={{ minWidth: 0 }}>
+              <div className="acct-small">Class</div>
+              <div className="class-row-time">
+                {shortDays(student.day)} {student.time}
+              </div>
+              <div className="acct-small">
+                {student.location}
+                {student.programme ? ` · ${student.programme}` : ""}
+              </div>
+            </div>
+            {!moving && (
+              <button
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  setMoving(true);
+                  setMoveTo({ day: student.day, time: student.time, location: student.location, programme: student.programme });
+                }}
+              >
+                Change
+              </button>
+            )}
+          </div>
+          {moving && (
+            <div className="card" style={{ marginBottom: 12 }}>
+              <div className="pick-label">Move {student.name} to</div>
+              <ClassPicker
+                roster={coach.roster.filter((s) => s.id !== student.id).concat(student)}
+                value={moveTo}
+                onChange={setMoveTo}
+              />
+              <p className="skills-hint">From now on. Past lessons stay as they were.</p>
+              <div className="step-row">
+                <button className="btn btn-outline btn-sm" onClick={() => setMoving(false)}>
+                  Cancel
+                </button>
+                <button
+                  className="btn btn-primary btn-sm"
+                  disabled={busy || !moveTo || slotKey(moveTo) === slotKey(student)}
+                  onClick={() => moveTo && moveClass(moveTo)}
+                >
+                  Save
+                </button>
+              </div>
             </div>
           )}
 
@@ -193,6 +280,31 @@ function StudentPage() {
                 </span>
                 <span className="chev">›</span>
               </Link>
+            </div>
+          )}
+
+          {!student.stoppedOn && (
+            <div style={{ marginTop: 24 }}>
+              {confirmStop ? (
+                <div className="card">
+                  <p style={{ fontWeight: 700 }}>
+                    Stop {student.name}&apos;s lessons? They leave Today and Students, but every lesson and skill is
+                    kept, and you can bring them back from Students › Stopped lessons.
+                  </p>
+                  <div className="step-row" style={{ marginTop: 10 }}>
+                    <button className="btn btn-outline btn-sm" onClick={() => setConfirmStop(false)}>
+                      Keep
+                    </button>
+                    <button className="btn btn-sm btn-danger" disabled={busy} onClick={() => setStopped(toDateKey(new Date()))}>
+                      Stop lessons
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button className="btn btn-outline btn-sm btn-block" onClick={() => setConfirmStop(true)}>
+                  Stop lessons for {student.name}
+                </button>
+              )}
             </div>
           )}
         </div>

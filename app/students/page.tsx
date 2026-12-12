@@ -28,6 +28,7 @@ export default function StudentsPage() {
     .filter((s) => !q || `${s.name} ${s.location} ${levelName(coach.levelOf(s))}`.toLowerCase().includes(q))
     .sort((a, b) => a.name.localeCompare(b.name));
   let lastLetter = "";
+  const stoppedCount = coach.everyone.filter((s) => s.stoppedOn).length;
 
   return (
     <div className="stage">
@@ -37,6 +38,9 @@ export default function StudentsPage() {
           <div className="sub">{coach.roster.length} swimmers</div>
         </div>
         <div className="phone-body">
+          <Link className="btn btn-sun btn-block" style={{ marginBottom: 12 }} href="/students/new">
+            + Add a swimmer
+          </Link>
           <input
             className="search-box"
             type="search"
@@ -76,6 +80,11 @@ export default function StudentsPage() {
                 </div>
               );
             })
+          )}
+          {stoppedCount > 0 && (
+            <Link className="btn btn-outline btn-sm btn-block" style={{ marginTop: 16 }} href="/students/stopped">
+              Stopped lessons ({stoppedCount})
+            </Link>
           )}
         </div>
         <CoachNav />
