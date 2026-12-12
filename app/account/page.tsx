@@ -87,7 +87,6 @@ export default function AccountPage() {
   return (
     <div className="stage">
       <div className="phone">
-        {isCoach && <CoachNav />}
         {!isCoach && (
           <div className="phone-header">
             <Link href="/parent" className="back-link">‹ Back to my swimmer</Link>
@@ -128,6 +127,7 @@ export default function AccountPage() {
             )}
           </div>
         </div>
+        {isCoach && <CoachNav />}
       </div>
     </div>
   );

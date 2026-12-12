@@ -263,7 +263,6 @@ export default function AdminAccountsPage() {
   return (
     <div className="stage">
       <div className="phone">
-        <CoachNav />
         <div className="phone-header">
           <div>
             <h2>Accounts</h2>
@@ -334,6 +333,7 @@ export default function AdminAccountsPage() {
             </>
           )}
         </div>
+        <CoachNav />
       </div>
     </div>
   );
