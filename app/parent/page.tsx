@@ -262,18 +262,24 @@ export default function ParentPage() {
     );
   }
 
-  // Parents with a login, for the coach's "view as" picker: one entry per email.
-  const parentOptions = Array.from(
-    students.reduce((map, s) => {
-      const email = (s.email ?? "").trim().toLowerCase();
-      if (email) map.set(email, [...(map.get(email) ?? []), s.name]);
-      return map;
-    }, new Map<string, string[]>())
-  ).map(([email, names]) => ({ email, label: `${names.join(", ")} (${email})` }));
-  // The swimmers on screen: all of them, or only the picked parent's children.
+  // Every swimmer, A to Z, for the coach's "Seeing the app as" picker. Picking one shows
+  // that swimmer's family: brothers and sisters on the same parent login, or just them.
+  const emailOf = (s: { email?: string | null }) => (s.email ?? "").trim().toLowerCase();
+  const swimmerOptions = [...students]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((s) => {
+      const email = emailOf(s);
+      const siblings = email ? students.filter((o) => o.id !== s.id && emailOf(o) === email).map((o) => o.name) : [];
+      const extra = !email ? "no parent login yet" : siblings.length ? `with ${siblings.join(", ")}` : "";
+      return { id: s.id, label: extra ? `${s.name} (${extra})` : s.name };
+    });
+  const picked = students.find((s) => s.id === asParent);
+  // The swimmers on screen: all of them, or only the picked swimmer's family.
   const shown =
-    isCoach && asParent
-      ? students.filter((s) => (s.email ?? "").trim().toLowerCase() === asParent)
+    isCoach && picked
+      ? emailOf(picked)
+        ? students.filter((s) => emailOf(s) === emailOf(picked))
+        : [picked]
       : students;
   const child = shown.find((s) => s.id === selectedChildId) ?? shown[0] ?? null;
   const data = child ? studentData[child.id] : undefined;
@@ -355,14 +361,14 @@ export default function ParentPage() {
                 value={asParent}
                 onChange={(e) => {
                   setAsParent(e.target.value);
-                  setSelectedChildId(null);
+                  setSelectedChildId(e.target.value || null);
                   setShowAllLessons(false);
                 }}
               >
                 <option value="">All swimmers</option>
-                {parentOptions.map((p) => (
-                  <option key={p.email} value={p.email}>
-                    {p.label}
+                {swimmerOptions.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.label}
                   </option>
                 ))}
               </select>
