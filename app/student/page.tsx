@@ -238,7 +238,7 @@ function StudentPage() {
             </div>
           ) : (
             <CoachSkills
-              key={`${view}-${startMode}`}
+              key={startMode ? "start" : "live"}
               view={view}
               studentId={student.id}
               name={student.name}
