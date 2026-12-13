@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Nested Cursor publish-app (own package.json / tsconfig)
+    "finance-dashboard/**",
   ]),
 ]);
 
