@@ -4,7 +4,7 @@ import { useState } from "react";
 import VoiceButton from "./VoiceButton";
 import { BUSINESS_NAME } from "../../lib/brand";
 import { levelName, fromDateKey, shortDate } from "../../lib/display";
-import { DONE, STAGES, changeOnDate, changePhrase, changeWord, stageBefore, stageOn, type SkillEvent, groupByPart, levelFor, nextLevel, paceFor, PACE_LABEL, stageSummary } from "../../lib/skills";
+import { DONE, STAGES, LEVELS, changeOnDate, changePhrase, changeWord, stageBefore, stageOn, type SkillEvent, groupByPart, levelFor, nextLevel, paceFor, PACE_LABEL, stageSummary } from "../../lib/skills";
 import { toDateKey } from "../../lib/display";
 import { LESSON_NOTE_MAX_LENGTH } from "../../lib/notes";
 import StageMeter from "./StageMeter";
@@ -13,6 +13,7 @@ import Fold from "./Fold";
 type Props = {
   studentId: string;
   name: string;
+  // Enrolled level on the roster. Move-up still uses this; the coach can open another stage to log skills.
   levelCode: string;
   // Each skill's step: 1 With help, 2 On own, 3 Three in a row, 4 Test standard. Missing = not started.
   stages: Map<string, number>;
@@ -58,21 +59,34 @@ export default function CoachSkills({
   const [draft, setDraft] = useState(note);
   const [savedNote, setSavedNote] = useState(note);
   const [openLesson, setOpenLesson] = useState<string | null>(null);
+  // Stage the coach is logging right now. Defaults to the roster level; can open Stage 2+ without promoting.
+  const [focusCode, setFocusCode] = useState(levelCode);
+  const [focusFor, setFocusFor] = useState(studentId);
   if (savedNote !== note) {
     // A different day was picked: show that day's note.
     setSavedNote(note);
     setDraft(note);
   }
+  if (focusFor !== studentId) {
+    setFocusFor(studentId);
+    setFocusCode(levelCode);
+  } else if (!LEVELS.some((l) => l.code === focusCode)) {
+    setFocusCode(levelCode);
+  }
 
-  const level = levelFor(levelCode);
-  if (!level) return null;
+  const enrolled = levelFor(levelCode);
+  const level = levelFor(focusCode) ?? enrolled;
+  if (!level || !enrolled) return null;
 
+  const workingElsewhere = level.code !== enrolled.code;
   const stageOf = (id: string) => stages.get(id) ?? 0;
   const done = level.skills.filter((s) => stageOf(s.id) === DONE).length;
   const total = level.skills.length;
+  const enrolledDone = enrolled.skills.filter((s) => stageOf(s.id) === DONE).length;
+  const enrolledAllDone = enrolledDone === enrolled.skills.length;
   const allDone = done === total;
-  const pace = paceFor(level, done, lessonsAtLevel);
-  const next = nextLevel(level.code);
+  const pace = paceFor(workingElsewhere ? level : enrolled, done, lessonsAtLevel);
+  const next = nextLevel(enrolled.code);
   const day = (key: string) => fromDateKey(key).toLocaleDateString("en-SG", { day: "numeric", month: "short" });
   const lessonTitle = today === toDateKey(new Date()) ? "Today's lesson" : `${day(today)} lesson`;
 
@@ -193,30 +207,58 @@ export default function CoachSkills({
 
   return (
     <div className="coach-skills">
+      <label className="level-focus">
+        <span className="level-focus-label">Working on</span>
+        <select
+          className="level-focus-select"
+          aria-label={`Stage to log for ${name}`}
+          value={level.code}
+          onChange={(e) => setFocusCode(e.target.value)}
+        >
+          {LEVELS.map((l) => (
+            <option key={l.code} value={l.code}>
+              {levelName(l.code)}
+              {l.code === enrolled.code ? " · enrolled" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      {workingElsewhere && (
+        <p className="skills-hint">
+          Roster stays {levelName(enrolled.code)}. Logging {levelName(level.code)} skills only changes this lesson.
+        </p>
+      )}
+
       {view !== "history" && (<>
       <div className="pace-row">
         <div>
           <div className="pace-lesson">
-            {levelStartKnown
-              ? `Lesson ${lessonsAtLevel + 1} of about ${level.lessons}`
-              : `${lessonsAtLevel} ${lessonsAtLevel === 1 ? "lesson" : "lessons"} logged here`}
+            {workingElsewhere
+              ? `${levelName(level.code)} · ${done} of ${total} skills`
+              : levelStartKnown
+                ? `Lesson ${lessonsAtLevel + 1} of about ${enrolled.lessons}`
+                : `${lessonsAtLevel} ${lessonsAtLevel === 1 ? "lesson" : "lessons"} logged here`}
           </div>
           <div className="pace-count">
-            {done} of {total} skills
+            {workingElsewhere ? `Enrolled ${levelName(enrolled.code)}` : `${done} of ${total} skills`}
           </div>
         </div>
-        {allDone ? (
+        {!workingElsewhere && allDone ? (
           <span className="pill pill-sun">Ready to move up</span>
-        ) : levelStartKnown ? (
+        ) : !workingElsewhere && levelStartKnown ? (
           <span className={`pill ${pace === "behind" ? "pill-red" : "pill-green"}`}>{PACE_LABEL[pace]}</span>
-        ) : (
+        ) : !workingElsewhere ? (
           <span className="pill pill-slate" title="Started this level before lessons were tracked here">
             Pace from next level
           </span>
+        ) : allDone ? (
+          <span className="pill pill-sun">{levelName(level.code)} done</span>
+        ) : (
+          <span className="pill pill-slate">{done} of {total}</span>
         )}
       </div>
 
-      {allDone && next && (
+      {!workingElsewhere && enrolledAllDone && next && (
         <button className="btn btn-primary btn-block" onClick={() => onMoveUp(next.code)}>
           Move {name} up to {levelName(next.code)}
         </button>
@@ -234,11 +276,14 @@ export default function CoachSkills({
               : "Nothing logged yet"}
           </span>
         </div>
-        <p className="skills-hint">Tap + when a skill moves up a step, − if it went back. Passed skills are hidden.</p>
+        <p className="skills-hint">
+          Tap + when a skill moves up a step, − if it went back. Passed skills are hidden.
+          {workingElsewhere ? ` Showing ${levelName(level.code)}.` : ""}
+        </p>
         {lessonGroups.map((g, i) => {
           const rows = g.skills.filter((sk) => inLesson(sk.id));
           return (
-            <Fold key={g.part} title={g.part} summary={groupSummary(g.skills)} defaultOpen={i === firstOpen}>
+            <Fold key={`${level.code}-${g.part}`} title={g.part} summary={groupSummary(g.skills)} defaultOpen={i === firstOpen}>
               {rows.length ? rows.map(lessonSkill) : <p className="muted" style={{ padding: "8px 12px" }}>All passed.</p>}
             </Fold>
           );
@@ -294,7 +339,7 @@ export default function CoachSkills({
         <>
           <p className="skills-hint">Where {name} is now, by SwimSafer section. Log a change on the This lesson tab. That does not edit an earlier lesson.</p>
           {groupByPart(level.skills).map((g) => (
-            <Fold key={g.part} title={g.part} summary={stageSummary(g.skills, stageOf)}>
+            <Fold key={`${level.code}-${g.part}`} title={g.part} summary={stageSummary(g.skills, stageOf)}>
               {g.skills.map(skillStatus)}
             </Fold>
           ))}
