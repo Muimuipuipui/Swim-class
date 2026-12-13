@@ -222,6 +222,8 @@ input, textarea{font-size:16px;}
 .acct-kid{display:inline-flex; align-items:center; gap:4px; background:var(--teal-pale); color:var(--teal-ink); border-radius:99px; padding:4px 4px 4px 12px; font-weight:800; font-size:14px;}
 .acct-kid button{border:0; background:#fff; color:var(--teal-ink); width:28px; height:28px; border-radius:99px; font-size:16px; font-weight:800; cursor:pointer;}
 .acct-link-row{display:flex; gap:8px; align-items:center;}
+.acct-coparent{padding:6px 12px; flex-direction:column; align-items:flex-start; gap:0; font-size:13px; word-break:break-all;}
+.acct-coparent .acct-small{font-weight:600;}
 .acct-link-row select{flex:1; min-width:0; min-height:44px; border:2px solid var(--line); border-radius:14px; padding:8px 10px; font:inherit; font-size:15px; background:#fff; color:var(--ink);}
 .acct-actions{display:flex; flex-wrap:wrap; gap:8px;}
 .acct-ghost{background:var(--teal-pale); color:var(--teal-ink);}
