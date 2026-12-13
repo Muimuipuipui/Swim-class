@@ -7,7 +7,7 @@ import { supabase } from "../../../lib/supabase";
 import { isOwnerEmail } from "../../../lib/auth";
 
 type KidRef = { id: string; name: string };
-type Kid = KidRef & { email: string | null };
+type Kid = KidRef & { email: string | null; extraEmails?: string[] };
 type Account = {
   id: string;
   email: string;
@@ -16,7 +16,7 @@ type Account = {
   isCoach: boolean;
   kids: KidRef[];
 };
-type Data = { accounts: Account[]; kids: Kid[]; waiting: Kid[] };
+type Data = { accounts: Account[]; kids: Kid[]; waiting: Kid[]; extraParentsReady?: boolean };
 type Notice = { tone: "ok" | "error"; text: string; password?: string; email?: string };
 
 async function token() {
@@ -72,15 +72,25 @@ function PasswordNotice({ n, onClose }: { n: Notice; onClose: () => void }) {
 function AccountCard({
   a,
   kids,
+  logins,
   busy,
   run,
 }: {
   a: Account;
   kids: Kid[];
+  logins: Set<string>;
   busy: boolean;
   run: (label: string, fn: () => Promise<Notice | void>) => void;
 }) {
   const [pick, setPick] = useState("");
+  const [otherEmail, setOtherEmail] = useState("");
+  const typedOther = otherEmail.trim().toLowerCase();
+  const otherValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(typedOther) && typedOther !== a.email.toLowerCase();
+  // Everyone else who can see this family's kids (mum, dad, grandma...).
+  const myKids = kids.filter((k) => a.kids.some((m) => m.id === k.id));
+  const coParents = Array.from(
+    new Set(myKids.flatMap((k) => [k.email ?? "", ...(k.extraEmails ?? [])].map((e) => e.trim().toLowerCase()))),
+  ).filter((e) => e && e !== a.email.toLowerCase());
   const [notice, setNotice] = useState<Notice | null>(null);
   const [open, setOpen] = useState(false);
   const others = kids.filter((k) => !a.kids.some((m) => m.id === k.id));
@@ -117,7 +127,7 @@ function AccountCard({
                   disabled={busy}
                   onClick={() =>
                     act(`Unlinking ${k.name}`, async () => {
-                      await api("POST", { action: "unlink", studentId: k.id });
+                      await api("POST", { action: "unlink", studentId: k.id, email: a.email });
                     })
                   }
                 >
@@ -150,6 +160,62 @@ function AccountCard({
                 Link
               </button>
             </div>
+          )}
+
+          {a.kids.length > 0 && (
+            <>
+              <div className="acct-label">Other parents</div>
+              {coParents.length === 0 ? (
+                <p className="acct-small">Only this login can see {familyName(a.kids.map((k) => k.name))}.</p>
+              ) : (
+                <div className="acct-kids">
+                  {coParents.map((e) => (
+                    <span key={e} className="acct-kid acct-coparent">
+                      {e}
+                      <span className="acct-small">{logins.has(e) ? "can log in" : "no login yet"}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="acct-link-row">
+                <input
+                  className="acct-input"
+                  style={{ margin: 0, flex: 1, minWidth: 0 }}
+                  type="email"
+                  value={otherEmail}
+                  onChange={(e) => setOtherEmail(e.target.value)}
+                  placeholder="Another parent's email"
+                  aria-label="Another parent's email"
+                  autoComplete="off"
+                />
+                <button
+                  className="btn btn-sm btn-primary"
+                  disabled={!otherValid || busy}
+                  onClick={() =>
+                    act("Adding parent", async () => {
+                      const names = familyName(a.kids.map((k) => k.name));
+                      await api("POST", { action: "add_parent", email: typedOther, studentIds: a.kids.map((k) => k.id) });
+                      setOtherEmail("");
+                      try {
+                        const r = await api("POST", { action: "create", email: typedOther });
+                        return {
+                          tone: "ok",
+                          text: `Login made for ${r.email}. They now see ${names}.`,
+                          password: r.password,
+                          email: r.email,
+                        };
+                      } catch (e) {
+                        if (!/already a login/i.test(e instanceof Error ? e.message : "")) throw e;
+                        return { tone: "ok", text: `${typedOther} already had a login. They now see ${names} too.` };
+                      }
+                    })
+                  }
+                >
+                  Add parent
+                </button>
+              </div>
+              <p className="acct-small">Gives them their own login to see the same kids.</p>
+            </>
           )}
         </>
       )}
@@ -371,6 +437,7 @@ export default function AdminAccountsPage() {
     .sort((a, b) => (a.kids[0]?.name ?? "~").localeCompare(b.kids[0]?.name ?? "~"))
     .filter((a) => match(a.kids.map((k) => k.name), a.email));
   const coach = (data?.accounts ?? []).filter((a) => a.isCoach);
+  const logins = new Set((data?.accounts ?? []).map((a) => a.email.toLowerCase()));
   const needCount = families.length + noEmail.length;
 
   return (
@@ -380,7 +447,7 @@ export default function AdminAccountsPage() {
           <h2>Parent accounts</h2>
           <div className="sub">
             {data
-              ? `${data.accounts.filter((a) => !a.isCoach).length} families can log in · ${
+              ? `${data.accounts.filter((a) => !a.isCoach).length} parents can log in · ${
                   new Set(waiting.map((k) => k.email?.toLowerCase() || k.id)).size
                 } still need a login`
               : "Who can log in, and which kids they see"}
@@ -450,12 +517,12 @@ export default function AdminAccountsPage() {
             <>
               {parents.length === 0 && <div className="card"><p className="muted">{q ? "Nobody matches that search." : "No parent logins yet."}</p></div>}
               {parents.map((a) => (
-                <AccountCard key={a.id} a={a} kids={data.kids} busy={!!busy} run={run} />
+                <AccountCard key={a.id} a={a} kids={data.kids} logins={logins} busy={!!busy} run={run} />
               ))}
               {!q && coach.map((a) => (
-                <AccountCard key={a.id} a={a} kids={data.kids} busy={!!busy} run={run} />
+                <AccountCard key={a.id} a={a} kids={data.kids} logins={logins} busy={!!busy} run={run} />
               ))}
-              <p className="skills-hint" style={{ textAlign: "center" }}>Tap a family to link kids or reset their password.</p>
+              <p className="skills-hint" style={{ textAlign: "center" }}>Tap a family to link kids, add another parent or reset their password.</p>
             </>
           )}
 

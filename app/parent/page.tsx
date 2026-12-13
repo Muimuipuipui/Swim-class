@@ -119,10 +119,20 @@ export default function ParentPage() {
     if (!userEmail) return;
 
     const load = async (): Promise<{ data: StudentOption[] | null; error: unknown }> => {
+      // Kids this login is an extra parent of (mum and dad each with a login). The table may
+      // not exist yet on an older database, so an error just means "none".
+      const extra = isCoach
+        ? []
+        : ((await supabase.from("student_parents").select("student_id").eq("email", userEmail.trim().toLowerCase())).data ?? [])
+            .map((r: { student_id: string }) => r.student_id)
+            .filter((id: string) => /^[\w-]+$/.test(id));
       // Case-insensitive, so a parent still sees their children if the stored email
       // and the login email differ only by case. % and _ are escaped so they stay literal.
-      const ownChildren = <Q extends { ilike: (column: string, pattern: string) => Q }>(query: Q) =>
-        query.ilike("email", userEmail.replace(/[%_\\]/g, (ch) => `\\${ch}`));
+      const escaped = userEmail.replace(/[%_\\]/g, (ch) => `\\${ch}`);
+      const ownChildren = <Q extends { ilike: (column: string, pattern: string) => Q; or: (filters: string) => Q }>(query: Q) =>
+        extra.length
+          ? query.or(`email.ilike.${JSON.stringify(escaped)},id.in.(${extra.join(",")})`)
+          : query.ilike("email", escaped);
       const withLevel = supabase
         .from("students")
         .select("id, name, programme, day, time, level, location, level_started_on, email")
