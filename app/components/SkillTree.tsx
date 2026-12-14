@@ -79,6 +79,8 @@ export default function SkillTree({
   const nextUp = onPath.filter((n) => n.levelIndex === nextIndex);
   const later = onPath.filter((n) => nextIndex !== undefined && n.levelIndex > nextIndex);
   const NEXT_SHOWN = 2;
+  // Folded: the first couple, plus any the coach has already started early.
+  const nextShown = nextUp.filter((n, i) => i < NEXT_SHOWN || n.stage > 0);
 
   const resetFolds = () => {
     setShowEarlier(false);
@@ -158,7 +160,10 @@ export default function SkillTree({
     return out;
   };
 
-  const levelState = (i: number) => (i < levelIndex ? "Passed" : i === levelIndex ? "Learning now" : "Not started yet");
+  // Skills of a later level the coach has already started.
+  const startedEarly = (i: number) => nodes.filter((n) => n.levelIndex === i && n.stage > 0).length;
+  const levelState = (i: number) =>
+    i < levelIndex ? "Passed" : i === levelIndex ? "Learning now" : startedEarly(i) ? "Started early" : "Not started yet";
   const viewing = viewLevel === null ? null : LEVELS[viewLevel];
   const viewNodes = viewLevel === null ? [] : nodes.filter((n) => n.levelIndex === viewLevel);
 
@@ -288,7 +293,11 @@ export default function SkillTree({
           </button>
           <div className="tree-levelview-head">
             <strong>{levelName(viewing.code)}</strong>
-            <span className={`tree-tag ${viewLevel < levelIndex ? "done" : viewLevel === levelIndex ? "now" : "later"}`}>
+            <span
+              className={`tree-tag ${
+                viewLevel < levelIndex ? "done" : viewLevel === levelIndex || startedEarly(viewLevel) ? "now" : "later"
+              }`}
+            >
               {levelState(viewLevel)}
             </span>
           </div>
@@ -297,7 +306,9 @@ export default function SkillTree({
               ? `${childFirstName} passed all ${viewNodes.length} skills in this level.`
               : viewLevel === levelIndex
                 ? `${viewNodes.filter((n) => n.status === "passed").length} of ${viewNodes.length} passed so far.`
-                : `${viewNodes.length} skills to learn here later.`}
+                : startedEarly(viewLevel)
+                  ? `${childFirstName} has already started ${startedEarly(viewLevel)} of these ${viewNodes.length} skills.`
+                  : `${viewNodes.length} skills to learn here later.`}
           </p>
           <ul className="tree-path">
             {viewNodes.map((n, i) => node(n, i === 0, true))}
@@ -353,14 +364,15 @@ export default function SkillTree({
                 <li className="tree-level">
                   {levelName(nextUp[0].level.code)}{" "}
                   <span className="tree-tag later">{nextUp[0].levelIndex === levelIndex + 1 ? "Next level" : "Later"}</span>
+                  {nextUp.some((n) => n.stage > 0) && <span className="tree-tag now">Started early</span>}
                 </li>
-                {(showNext ? nextUp : nextUp.slice(0, NEXT_SHOWN)).map((n) => node(n))}
-                {!showNext && nextUp.length > NEXT_SHOWN && (
+                {(showNext ? nextUp : nextShown).map((n) => node(n))}
+                {!showNext && nextUp.length > nextShown.length && (
                   <li className="tree-node locked">
                     <span className="tree-dot" aria-hidden="true">⋯</span>
                     <button className="tree-box tree-more" onClick={() => setShowNext(true)}>
                       <span>
-                        {nextUp.length - NEXT_SHOWN} more in {levelName(nextUp[0].level.code)}
+                        {nextUp.length - nextShown.length} more in {levelName(nextUp[0].level.code)}
                       </span>
                       <span className="tree-show">Show ›</span>
                     </button>
