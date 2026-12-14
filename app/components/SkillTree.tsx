@@ -162,6 +162,16 @@ export default function SkillTree({
 
   // Skills of a later level the coach has already started.
   const startedEarly = (i: number) => nodes.filter((n) => n.levelIndex === i && n.stage > 0).length;
+  // The first later level the coach has already started, for an "already working on" line.
+  const aheadIndex = LEVELS.findIndex((_, i) => i > levelIndex && startedEarly(i) > 0);
+  const ahead =
+    aheadIndex > 0 ? (
+      <button className="tree-ahead" onClick={() => setViewLevel(aheadIndex)}>
+        🚀 {levelName(current.code)} isn’t cleared yet, but {childFirstName} is already working on{" "}
+        {levelName(LEVELS[aheadIndex].code)}: {startedEarly(aheadIndex)}{" "}
+        {startedEarly(aheadIndex) === 1 ? "skill" : "skills"} started! <span className="tree-show">See ›</span>
+      </button>
+    ) : null;
   const levelState = (i: number) =>
     i < levelIndex ? "Passed" : i === levelIndex ? "Learning now" : startedEarly(i) ? "Started early" : "Not started yet";
   const viewing = viewLevel === null ? null : LEVELS[viewLevel];
@@ -310,6 +320,7 @@ export default function SkillTree({
                   ? `${childFirstName} has already started ${startedEarly(viewLevel)} of these ${viewNodes.length} skills.`
                   : `${viewNodes.length} skills to learn here later.`}
           </p>
+          {viewLevel === levelIndex && ahead}
           <ul className="tree-path">
             {viewNodes.map((n, i) => node(n, i === 0, true))}
           </ul>
@@ -353,6 +364,7 @@ export default function SkillTree({
             <li className="tree-level">
               {levelName(current.code)} <span className="tree-tag now">Learning now</span>
             </li>
+            {ahead && <li className="tree-ahead-row">{ahead}</li>}
             {now.length ? (
               now.map((n, i) => node(n, earlier.length === 0 && i === 0))
             ) : (
