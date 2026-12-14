@@ -146,3 +146,5 @@ button.tree-strip-dot::after{content:""; position:absolute; inset:-9px -3px;}
 .tree-ahead{display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; text-align:left; font:inherit; font-size:13px; font-weight:800; color:var(--sun-ink); background:#FFF4D6; border:2px solid var(--sun); border-radius:14px; padding:8px 12px; margin:0 0 10px; cursor:pointer;}
 .tree-ahead .tree-show{flex-shrink:0;}
 .tree-ahead-row{list-style:none; margin-left:0;}
+.tree-strip-dot.early{border-color:var(--sun); color:var(--sun-ink);}
+.tree-strip-dot.early::before{content:"★"; position:absolute; top:-9px; right:-7px; font-size:11px; color:#E0A800;}
