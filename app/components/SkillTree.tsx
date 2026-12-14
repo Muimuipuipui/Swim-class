@@ -30,14 +30,8 @@ function shortCode(code: string): string {
   return badge ?? code;
 }
 
-function range(from: number, to: number): string {
-  const a = levelName(LEVELS[from].code);
-  const b = levelName(LEVELS[to].code);
-  return from === to ? a : `${a} to ${b}`;
-}
-
-// The parent's skill tree: one path at a time (Floating, Breathing, Strokes, Safety),
-// showing how the skill being learned now leads to the next one, all the way to Gold.
+// The parent's skill tree: level dots from Foundation 1 to Gold, and one list of the
+// picked level's skills (the child's own level to start), with chips to show one kind.
 export default function SkillTree({
   nodes,
   levelIndex,
@@ -47,46 +41,10 @@ export default function SkillTree({
   achievedOn,
   levelStartedOn,
 }: Props) {
-  // Start on the path where something just changed, else the one with the most going on now.
-  const busiest = (): PathKey => {
-    const fresh = nodes.find((n) => unlocked.includes(n.skill.id) || passed.includes(n.skill.id));
-    if (fresh) return fresh.path;
-    let best: PathKey = PATHS[0].key;
-    let most = -1;
-    for (const p of PATHS) {
-      const count = nodes.filter(
-        (n) => n.path === p.key && n.levelIndex === levelIndex && (n.status === "learning" || n.status === "next")
-      ).length;
-      if (count > most) {
-        most = count;
-        best = p.key;
-      }
-    }
-    return best;
-  };
-  const [path, setPath] = useState<PathKey>(busiest);
-  const [showEarlier, setShowEarlier] = useState(false);
-  const [showNext, setShowNext] = useState(false);
-  const [showLater, setShowLater] = useState(false);
-  // A level dot the parent tapped, to see every skill of that level. null = the paths view.
-  const [viewLevel, setViewLevel] = useState<number | null>(null);
-
-  const onPath = nodes.filter((n) => n.path === path);
-  const earlier = onPath.filter((n) => n.levelIndex < levelIndex);
-  const now = onPath.filter((n) => n.levelIndex === levelIndex);
-  // Only the first couple of skills of the next level show; the rest fold away.
-  const nextIndex = onPath.find((n) => n.levelIndex > levelIndex)?.levelIndex;
-  const nextUp = onPath.filter((n) => n.levelIndex === nextIndex);
-  const later = onPath.filter((n) => nextIndex !== undefined && n.levelIndex > nextIndex);
-  const NEXT_SHOWN = 2;
-  // Folded: the first couple, plus any the coach has already started early.
-  const nextShown = nextUp.filter((n, i) => i < NEXT_SHOWN || n.stage > 0);
-
-  const resetFolds = () => {
-    setShowEarlier(false);
-    setShowNext(false);
-    setShowLater(false);
-  };
+  // One list: the level picked on the dots (the child's own level to start), with an
+  // optional filter for one kind of skill (Floating, Breathing, Strokes, Safety).
+  const [filter, setFilter] = useState<PathKey | "all">("all");
+  const [viewLevel, setViewLevel] = useState<number>(levelIndex);
 
   const current = LEVELS[levelIndex];
   const badge = BADGES[levelIndex];
@@ -143,32 +101,26 @@ export default function SkillTree({
     );
   };
 
-  // Skills with a small heading for each level, e.g. when "Show" opens several levels at once.
-  const byLevel = (list: TreeNode[], firstNode = false) => {
-    const out: ReactNode[] = [];
-    list.forEach((n, i) => {
-      if (i === 0 || list[i - 1].levelIndex !== n.levelIndex) {
-        out.push(
-          <li key={`h-${n.level.code}`} className="tree-level">
-            {levelName(n.level.code)}
-            {n.levelIndex < levelIndex && <span className="tree-tag done">Passed</span>}
-          </li>
-        );
-      }
-      out.push(node(n, firstNode && i === 0));
-    });
-    return out;
-  };
-
   // Skills of a later level the coach has already started.
   const startedEarly = (i: number) => nodes.filter((n) => n.levelIndex === i && n.stage > 0).length;
+  // The first later level the coach has already started, for an "already working on" line.
+  const aheadIndex = LEVELS.findIndex((_, i) => i > levelIndex && startedEarly(i) > 0);
+  const ahead =
+    aheadIndex > 0 ? (
+      <button className="tree-ahead" onClick={() => setViewLevel(aheadIndex)}>
+        🚀 {levelName(current.code)} isn’t cleared yet, but {childFirstName} is already working on{" "}
+        {levelName(LEVELS[aheadIndex].code)}: {startedEarly(aheadIndex)}{" "}
+        {startedEarly(aheadIndex) === 1 ? "skill" : "skills"} started! <span className="tree-show">See ›</span>
+      </button>
+    ) : null;
   const levelState = (i: number) =>
     i < levelIndex ? "Passed" : i === levelIndex ? "Learning now" : startedEarly(i) ? "Started early" : "Not started yet";
-  const viewing = viewLevel === null ? null : LEVELS[viewLevel];
-  const viewNodes = viewLevel === null ? [] : nodes.filter((n) => n.levelIndex === viewLevel);
+  const viewing = LEVELS[viewLevel];
+  const levelNodes = nodes.filter((n) => n.levelIndex === viewLevel);
+  const viewNodes = filter === "all" ? levelNodes : levelNodes.filter((n) => n.path === filter);
 
   // The badge strip under the tree follows the level being looked at.
-  const shownIndex = viewLevel ?? levelIndex;
+  const shownIndex = viewLevel;
   const shownBadge = BADGES[shownIndex];
   const earnedWhen = (i: number): string => {
     const dates = LEVELS[i].skills.map((sk) => achievedOn(sk.id)).filter(Boolean) as string[];
@@ -213,16 +165,15 @@ export default function SkillTree({
     const here = nodes.filter((n) => n.levelIndex === levelIndex);
     const pct = Math.round((here.reduce((sum, n) => sum + Math.min(n.stage, DONE), 0) / (here.length * DONE)) * 100);
     const going = here.filter((n) => n.status === "learning").length;
-    const pathInfo = PATHS.find((p) => p.key === path);
+    const pathInfo = PATHS.find((p) => p.key === filter);
     let sub: string;
-    if (viewLevel === null && pathInfo) {
-      const pathDone = now.filter((n) => n.status === "passed").length;
-      const pathGoing = now.filter((n) => n.status === "learning").length;
-      sub = now.length
-        ? `${pathInfo.emoji} ${pathInfo.label}: ${pathDone} of ${now.length} passed here${pathGoing ? `, ${pathGoing} on the way` : ""}`
-        : `${pathInfo.emoji} No ${pathInfo.label.toLowerCase()} skills in this level${
-            nextUp.length ? `. More in ${levelName(nextUp[0].level.code)}` : ""
-          }`;
+    if (pathInfo) {
+      const onPath = here.filter((n) => n.path === pathInfo.key);
+      const pathDone = onPath.filter((n) => n.status === "passed").length;
+      const pathGoing = onPath.filter((n) => n.status === "learning").length;
+      sub = onPath.length
+        ? `${pathInfo.emoji} ${pathInfo.label}: ${pathDone} of ${onPath.length} passed here${pathGoing ? `, ${pathGoing} on the way` : ""}`
+        : `${pathInfo.emoji} No ${pathInfo.label.toLowerCase()} skills in this level`;
     } else {
       sub = `${total - left} of ${total} passed${going ? `, ${going} on the way` : ""}`;
     }
@@ -252,8 +203,8 @@ export default function SkillTree({
   return (
     <div className="tree">
       <p className="hint">
-        Each skill builds on the one before it. Pick a path to see where {childFirstName} is and
-        what comes next, or tap a level to see all its skills.
+        Tap a level to see its skills. Pick Floating, Breathing, Strokes or Safety to show just
+        those.
       </p>
 
       {[
@@ -269,13 +220,13 @@ export default function SkillTree({
                 <span key={l.code} className="tree-strip-step">
                   {j > 0 && <span className={`tree-strip-line${i <= levelIndex ? " done" : ""}`} />}
                   <button
-                    className={`tree-strip-dot${i < levelIndex ? " done" : i === levelIndex ? " now" : ""}${
+                    className={`tree-strip-dot${i < levelIndex ? " done" : i === levelIndex ? " now" : startedEarly(i) ? " early" : ""}${
                       viewLevel === i ? " picked" : ""
                     }`}
                     title={levelName(l.code)}
                     aria-label={`${levelName(l.code)}: ${levelState(i)}`}
                     aria-pressed={viewLevel === i}
-                    onClick={() => setViewLevel(viewLevel === i ? null : i)}
+                    onClick={() => setViewLevel(i)}
                   >
                     {shortCode(l.code)}
                   </button>
@@ -286,119 +237,48 @@ export default function SkillTree({
         </div>
       ))}
 
-      {viewing && viewLevel !== null ? (
-        <div className="tree-levelview">
-          <button className="tree-back" onClick={() => setViewLevel(null)}>
-            ‹ Back to paths
-          </button>
-          <div className="tree-levelview-head">
-            <strong>{levelName(viewing.code)}</strong>
-            <span
-              className={`tree-tag ${
-                viewLevel < levelIndex ? "done" : viewLevel === levelIndex || startedEarly(viewLevel) ? "now" : "later"
-              }`}
-            >
-              {levelState(viewLevel)}
-            </span>
-          </div>
-          <p className="hint">
-            {viewLevel < levelIndex
-              ? `${childFirstName} passed all ${viewNodes.length} skills in this level.`
-              : viewLevel === levelIndex
-                ? `${viewNodes.filter((n) => n.status === "passed").length} of ${viewNodes.length} passed so far.`
-                : startedEarly(viewLevel)
-                  ? `${childFirstName} has already started ${startedEarly(viewLevel)} of these ${viewNodes.length} skills.`
-                  : `${viewNodes.length} skills to learn here later.`}
-          </p>
-          <ul className="tree-path">
-            {viewNodes.map((n, i) => node(n, i === 0, true))}
-          </ul>
+      <div className="tree-levelview">
+        <div className="tree-levelview-head">
+          <strong>{levelName(viewing.code)}</strong>
+          <span
+            className={`tree-tag ${
+              viewLevel < levelIndex ? "done" : viewLevel === levelIndex || startedEarly(viewLevel) ? "now" : "later"
+            }`}
+          >
+            {levelState(viewLevel)}
+          </span>
         </div>
-      ) : (
-        <>
-          <div className="tree-tabs" role="tablist">
-            {PATHS.map((p) => (
-              <button
-                key={p.key}
-                role="tab"
-                aria-selected={p.key === path}
-                className={`tree-tab${p.key === path ? " on" : ""}`}
-                onClick={() => {
-                  setPath(p.key);
-                  resetFolds();
-                }}
-              >
-                {p.emoji} {p.label}
-              </button>
-            ))}
-          </div>
-
-          <ul className="tree-path">
-            {earlier.length > 0 &&
-              (showEarlier ? (
-                byLevel(earlier, true)
-              ) : (
-                <li className="tree-node fold first">
-                  <span className="tree-dot" aria-hidden="true">✓</span>
-                  <button className="tree-box tree-more" onClick={() => setShowEarlier(true)}>
-                    <span>
-                      {range(earlier[0].levelIndex, earlier[earlier.length - 1].levelIndex)} · {earlier.length}{" "}
-                      {earlier.length === 1 ? "skill" : "skills"} passed
-                    </span>
-                    <span className="tree-show">Show ›</span>
-                  </button>
-                </li>
-              ))}
-
-            <li className="tree-level">
-              {levelName(current.code)} <span className="tree-tag now">Learning now</span>
-            </li>
-            {now.length ? (
-              now.map((n, i) => node(n, earlier.length === 0 && i === 0))
-            ) : (
-              <li className="tree-empty">No {PATHS.find((p) => p.key === path)?.label.toLowerCase()} skills in this level.</li>
-            )}
-
-            {nextUp.length > 0 && (
-              <>
-                <li className="tree-level">
-                  {levelName(nextUp[0].level.code)}{" "}
-                  <span className="tree-tag later">{nextUp[0].levelIndex === levelIndex + 1 ? "Next level" : "Later"}</span>
-                  {nextUp.some((n) => n.stage > 0) && <span className="tree-tag now">Started early</span>}
-                </li>
-                {(showNext ? nextUp : nextShown).map((n) => node(n))}
-                {!showNext && nextUp.length > nextShown.length && (
-                  <li className="tree-node locked">
-                    <span className="tree-dot" aria-hidden="true">⋯</span>
-                    <button className="tree-box tree-more" onClick={() => setShowNext(true)}>
-                      <span>
-                        {nextUp.length - nextShown.length} more in {levelName(nextUp[0].level.code)}
-                      </span>
-                      <span className="tree-show">Show ›</span>
-                    </button>
-                  </li>
-                )}
-              </>
-            )}
-
-            {later.length > 0 &&
-              (showLater ? (
-                byLevel(later)
-              ) : (
-                <li className="tree-node locked">
-                  <span className="tree-dot" aria-hidden="true">⋯</span>
-                  <button className="tree-box tree-more" onClick={() => setShowLater(true)}>
-                    <span>
-                      Then {range(later[0].levelIndex, later[later.length - 1].levelIndex)} · {later.length} more{" "}
-                      {later.length === 1 ? "skill" : "skills"}
-                    </span>
-                    <span className="tree-show">Show ›</span>
-                  </button>
-                </li>
-              ))}
-          </ul>
-        </>
-      )}
+        <p className="hint">
+          {viewLevel < levelIndex
+            ? `${childFirstName} passed all ${levelNodes.length} skills in this level.`
+            : viewLevel === levelIndex
+              ? `${levelNodes.filter((n) => n.status === "passed").length} of ${levelNodes.length} passed so far.`
+              : startedEarly(viewLevel)
+                ? `${childFirstName} has already started ${startedEarly(viewLevel)} of these ${levelNodes.length} skills.`
+                : `${levelNodes.length} skills to learn here later.`}
+        </p>
+        {viewLevel === levelIndex && ahead}
+        <div className="tree-tabs" role="group" aria-label="Show one kind of skill">
+          {[{ key: "all" as const, label: "All", emoji: "" }, ...PATHS].map((p) => (
+            <button
+              key={p.key}
+              aria-pressed={p.key === filter}
+              className={`tree-tab${p.key === filter ? " on" : ""}`}
+              onClick={() => setFilter(p.key)}
+            >
+              {p.emoji ? `${p.emoji} ` : ""}
+              {p.label}
+            </button>
+          ))}
+        </div>
+        <ul className="tree-path">
+          {viewNodes.length ? (
+            viewNodes.map((n, i) => node(n, i === 0, filter === "all"))
+          ) : (
+            <li className="tree-empty">No {PATHS.find((p) => p.key === filter)?.label.toLowerCase()} skills in this level.</li>
+          )}
+        </ul>
+      </div>
 
       {goal}
     </div>
