@@ -58,6 +58,8 @@ export function pathOf(skill: Skill, level: Level): PathKey {
 // learning: the coach has started it
 // next: open to learn now (the skill before it on the path is passed or under way)
 // locked: waits for an earlier skill on the path, or belongs to a later level
+// A skill in a later level the coach has already started (a head start) shows as
+// learning or passed, so parents can see work on the next stage too.
 export type NodeStatus = "passed" | "learning" | "next" | "locked";
 
 export type TreeNode = {
@@ -82,8 +84,11 @@ export function buildTree(levelCode: string, stageOf: (skillId: string) => numbe
       const prev = lastOnPath.get(path);
       let stage = 0;
       let status: NodeStatus;
-      if (current < 0 || levelIndex > current) {
+      if (current < 0) {
         status = "locked";
+      } else if (levelIndex > current) {
+        stage = stageOf(skill.id);
+        status = stage >= DONE ? "passed" : stage > 0 ? "learning" : "locked";
       } else if (levelIndex < current) {
         stage = DONE;
         status = "passed";
